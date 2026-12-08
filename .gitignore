@@ -231,3 +231,12 @@ node_modules/
 coverage/
 .DS_Store
 Thumbs.db
+
+# Local credentials and Windows build/test output
+/.local-secrets/
+/artifacts/
+.vs/
+*.user
+*.suo
+*.pfx
+*.p12

@@ -12,6 +12,16 @@
 - [选题记录](docs/ideas.md)
 - [需求记录](docs/requirements.md)
 - [开发进度](docs/progress.md)
+- [云端环境、Windows 协作与密钥配置](docs/environment.md)
+- [AgentArts SDK、API 与部署](docs/agentarts.md)
 
 ## 云端开发
-Codex Cloud 关联本仓库，按需安装依赖，使用 Git 保存成果。API Key 通过 Secrets 配置。Windows 专属功能须在真实 Windows 环境最终验证。
+
+在已检出仓库的 Linux 任务中执行：
+
+```bash
+bash scripts/setup.sh
+bash scripts/doctor.sh
+```
+
+手机可使用已发布的 Codex Cloud 环境。控制台关联和发布步骤见[环境文档](docs/environment.md#创建可重复使用的-codex-cloud-环境)。选题确定后再添加应用和运行依赖。Windows 专属行为以原生 Windows 验证结果为准。
