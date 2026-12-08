@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project secrets and cross-platform artifacts
+.env.*
+!.env.example
+*.pem
+*.key
+node_modules/
+coverage/
+.DS_Store
+Thumbs.db
