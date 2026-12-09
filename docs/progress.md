@@ -51,3 +51,8 @@
 
 - 完成 [Windows 电脑助手系统接口调研](windows-system-interfaces.md)，核查官方 File Explorer MCP / ODR、Win32、Windows Search、Shell、权限与文件边界，列出后续 UI Automation、诊断、打印及自动任务接口。
 - 首个可开发场景为按记忆线索找回已提交文件，使用授权目录、索引搜索与遍历兜底，经原生 Shell 定位或打开。已归纳 Linux 模拟、Windows CI 和真实交互式 Windows 的验收范围。此轮为资料调研，原生接口待验证。
+
+## 2026-12-10 文件操作 Agent 原型
+
+- 记忆写入提示要求电脑使用标题体现操作情境和助手结果，详述记录文件、已确认路径、实际操作和用户用途，未知项显式说明。
+- 新增 [文件工具手册](file-agent-manual.md) 和文件工具运行器，支持授权目录内探索、精确文件名优先、候选核验、调用 Shell 定位和默认应用打开。10 项本地测试通过。Windows 桌面入口已编码，Linux 测试注入模拟桌面，真实模型 API、索引和 Windows 真机行为待验证。
