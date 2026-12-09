@@ -37,20 +37,40 @@ class MemoryStore:
                        (memory.id, memory.title, memory.detail,
                         self.embedding_model, json.dumps(vector)))
 
-    def rank(self, query):
+    def _rows(self):
         with closing(sqlite3.connect(self.path)) as db:
-            rows = db.execute(
+            return db.execute(
                 "SELECT id, title, detail, vector FROM memories WHERE embedding_model = ?",
                 (self.embedding_model,),
             ).fetchall()
-        if not rows:
-            return []
-        query_vector = unit_vector(self.embed(query))
+
+    @staticmethod
+    def _rank_rows(rows, query_vector, title_vector=None):
         scored = []
         for memory_id, title, detail, encoded in rows:
-            score = fsum(a * b for a, b in zip(query_vector, json.loads(encoded), strict=True))
+            vector = json.loads(encoded)
+            score = fsum(a * b for a, b in zip(query_vector, vector, strict=True))
+            if title_vector is not None:
+                title_score = fsum(a * b for a, b in zip(title_vector, vector, strict=True))
+                score = 0.6 * score + 0.4 * title_score
             scored.append((score, Memory(memory_id, title, detail)))
         return [memory for _, memory in sorted(scored, key=lambda item: (-item[0], item[1].id))]
+
+    def rank(self, query):
+        rows = self._rows()
+        return self._rank_rows(rows, unit_vector(self.embed(query))) if rows else []
+
+    def related(self, memory_id, mode="detail"):
+        if mode not in ("detail", "hybrid"):
+            raise ValueError("Unknown related-memory mode")
+        rows = self._rows()
+        anchor = next((row for row in rows if row[0] == memory_id), None)
+        if anchor is None:
+            raise KeyError(memory_id)
+        title_vector = unit_vector(self.embed(anchor[1])) if mode == "hybrid" else None
+        return self._rank_rows(
+            (row for row in rows if row[0] != memory_id), json.loads(anchor[3]), title_vector,
+        )
 
 
 def run_turn(prefix, store, model):
@@ -90,6 +110,7 @@ def run_turn(prefix, store, model):
             saved_prefix, query, lambda _: iter(ranked[:cutoff]),
             lambda messages, request: call("select", messages, request), finish,
             page_size=page_size, max_pages=max(1, ceil(cutoff / page_size)),
+            related=getattr(store, "related", None),
         )
 
     answer = response["answer"]
@@ -106,7 +127,7 @@ def run_turn(prefix, store, model):
             raise ValueError("Expected a nonempty full memory summary")
         title = call("title", write_prefix, {
             "rules": WRITE_RULES, "detail": detail,
-            "instruction": "只根据这份详述生成约 15–20 字的标题，标明对象和区分要素，填写 title。",
+            "instruction": "只根据详述生成带字段的精简标题，填写 title。优先保留事情、对象、日期、版本、状态、编号等。已有足够信息时提取约 5–10 个短要素，缺失项略过。",
         })["title"]
         store.save(Memory(uuid4().hex, title, detail))
     return answer

@@ -5,10 +5,9 @@ from itertools import islice
 from typing import Callable, Iterable, Mapping, Sequence
 
 
-TITLE_TARGET = (15, 20)
 DETAIL_TRIAL_LENGTHS = (100, 150, 200)
 WRITE_RULES = (
-    "生成约 15–20 字的中文标题，保留对象和最能区分同类记录的版本、状态或日期。"
+    "生成可扫读的中文标题。先写对象和事情，有依据时加日期、版本、状态、编号、条件或结果。"
     "详述用自己的话总结，优先保留事实、结果、约束和可核对的证据。不要复制整段对话。"
     "标题和详述应指向同一条记忆。必要的编号可突破标题建议长度。"
 )
@@ -45,6 +44,7 @@ def answer_with_memory(
     page_size: int = 20,
     max_pages: int = 4,
     max_expansions: int | None = None,
+    related: Callable[[str, str], Iterable[Memory]] | None = None,
 ) -> str:
     """Rank once. Return the host's answer from its pre-search context.
 
@@ -64,8 +64,14 @@ def answer_with_memory(
         "instruction": "记忆检索已结束。请向用户追问一个最能缩小范围的线索。",
     }
     expansions = 0
+    searched_related = False
+    shown_ids = set()
     for offset in range(0, len(ranked), page_size):
-        page = ranked[offset:offset + page_size]
+        page = [memory for memory in ranked[offset:offset + page_size]
+                if memory.id not in shown_ids]
+        if not page:
+            continue
+        shown_ids.update(memory.id for memory in page)
         by_id = {memory.id: memory for memory in page}
         budget = len(page) if max_expansions is None else min(len(page), max_expansions - expansions)
         request = {
@@ -74,6 +80,11 @@ def answer_with_memory(
             "remaining_expansions": budget,
             "candidates": [{"id": memory.id, "title": memory.title} for memory in page],
         }
+        if related is not None and not searched_related:
+            request["rules"] += (
+                "若已展开的记忆值得追查关联，返回 related、该 memory_id 和 mode"
+                "（detail 或 hybrid，后者用标题要素辅助）。每轮用户请求可查一次关联。"
+            )
         expanded = {}
         while True:
             decision = decide(deepcopy(saved_prefix), deepcopy(request))
@@ -86,6 +97,29 @@ def answer_with_memory(
                     result["suggested_question"] = question
                 return answer(deepcopy(saved_prefix), result)
             memory_id = decision.get("memory_id")
+            if action == "related":
+                mode = decision.get("mode", "detail")
+                if (related is None or searched_related or not isinstance(memory_id, str)
+                        or memory_id not in expanded or mode not in ("detail", "hybrid")):
+                    raise ValueError("Related lookup requires an expanded anchor and a valid mode")
+                searched_related = True
+                related_page = islice(
+                    (candidate for candidate in related(memory_id, mode)
+                     if candidate.id not in shown_ids), page_size,
+                )
+                new_candidates = []
+                for candidate in related_page:
+                    if candidate.id not in by_id:
+                        by_id[candidate.id] = candidate
+                        shown_ids.add(candidate.id)
+                        new_candidates.append({"id": candidate.id, "title": candidate.title})
+                request["related_candidates"] = new_candidates
+                request["related_anchor_id"] = memory_id
+                if max_expansions is None:
+                    budget += len(new_candidates)
+                request["remaining_expansions"] = budget - len(expanded)
+                request["rules"] = SELECTION_RULES
+                continue
             if action == "found":
                 if not isinstance(memory_id, str) or memory_id not in expanded:
                     raise ValueError("Hit must refer to an expanded memory on the current page")

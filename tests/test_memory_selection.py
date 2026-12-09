@@ -59,6 +59,32 @@ class MemorySelectionTest(unittest.TestCase):
         self.assertEqual(result["status"], "not_found")
         self.assertNotIn("memory", result)
 
+    def test_related_lookup_keeps_details_behind_expansion(self):
+        linked = Memory("linked", "数电实验三｜附件｜已补传", "同一回执下补交截图")
+        stages = iter([
+            {"action": "expand", "memory_ids": ["old"]},
+            {"action": "related", "memory_id": "old", "mode": "hybrid"},
+            {"action": "expand", "memory_ids": ["linked"]},
+            {"action": "found", "memory_id": "linked"},
+        ])
+        requests = []
+
+        def decide(_, request):
+            requests.append(request)
+            return next(stages)
+
+        def related(anchor, mode):
+            self.assertEqual((anchor, mode), ("old", "hybrid"))
+            return [self.memories[0], linked]
+
+        result = answer_with_memory(self.prefix, "附件", lambda _: self.memories,
+                                    decide, lambda _, payload: payload,
+                                    page_size=1, related=related)
+        self.assertEqual(requests[2]["related_candidates"], [{"id": linked.id, "title": linked.title}])
+        self.assertNotIn(linked.detail, str(requests[2]))
+        self.assertEqual(result["memory"]["id"], linked.id)
+        self.assertNotIn(self.memories[0].detail, str(result))
+
     def test_page_limit_and_clarification(self):
         def answer(prefix, result):
             self.assertEqual(result["status"], "not_found")
