@@ -65,12 +65,13 @@ def windows_action(action, path):
 class FileAgent:
     """A short-lived tool session. Only the host configures search roots."""
 
-    def __init__(self, roots, desktop_action=windows_action):
+    def __init__(self, roots, desktop_action=windows_action, *, folder_draft=None):
         self.roots = {key: Path(path).resolve(strict=True) for key, path in roots.items()}
         if any(not path.is_dir() for path in self.roots.values()):
             raise ValueError("Each search root must be a directory")
         self.desktop_action = desktop_action
         self.candidates = {}
+        self.folder_draft = folder_draft
 
     def list_search_roots(self):
         return [{"id": key, "path": str(path)} for key, path in self.roots.items()]
@@ -155,6 +156,8 @@ class FileAgent:
 
     def call(self, tool_name, arguments):
         """Dispatch one typed model tool call without accepting shell commands."""
+        if self.folder_draft is not None and tool_name in FOLDER_TOOL_ARGUMENTS:
+            return self.folder_draft.call(tool_name, arguments)
         if tool_name not in TOOL_NAMES:
             raise ValueError("Unknown file tool")
         return getattr(self, tool_name)(**arguments)
@@ -168,14 +171,27 @@ FILE_TOOL_ARGUMENTS = {
     "open_document": {"candidate_id": "string"},
 }
 
+FOLDER_TOOL_ARGUMENTS = {
+    "preview_folder": {},
+    "stage_file_moves": {"moves": [{"source": "relative file path", "target": "relative file path"}]},
+    "stage_folder_rule": {"directory": "optional relative directory", "suffix": "optional extension",
+                          "destination": "optional relative directory", "prefix": "optional text",
+                          "replace": "optional pair of literal strings"},
+    "undo_folder_step": {},
+    "redo_folder_step": {},
+}
+
 
 def run_file_task(request, agent, decide, *, max_calls=8):
     """Run a bounded file task. decide(request, tools, history) returns a dict."""
     if type(max_calls) is not int or max_calls < 1:
         raise ValueError("Tool call budget must be positive")
+    tools = dict(FILE_TOOL_ARGUMENTS)
+    if agent.folder_draft is not None:
+        tools.update(FOLDER_TOOL_ARGUMENTS)
     history = []
     for _ in range(max_calls + 1):
-        decision = decide(request, deepcopy(FILE_TOOL_ARGUMENTS), deepcopy(history))
+        decision = decide(request, deepcopy(tools), deepcopy(history))
         if "answer" in decision:
             answer = decision["answer"]
             if not isinstance(answer, str) or not answer.strip():
