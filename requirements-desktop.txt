@@ -1,0 +1,2 @@
+# Windows wallpaper decoding in the folder preview.
+Pillow>=10

@@ -70,3 +70,11 @@
 查到树之后，Agent 可直接描述一批移动或改名。单步内有任意冲突就不保存这一步。每个目标目录须已存在。树包含整个授权目录的可扫描路径，宿主接入长目录时可以按子目录包装读取视图。当前原型通过可展开的桌面窗口预览，有刷新、上一步和下一步。Windows 真机可以用 `python -m src.folder_preview <数据库路径>` 打开已有草稿，也可追加 `--capture <文件夹>` 创建并查看草稿。
 
 真实文件变更由桌面端确认按钮触发。应用前核对用户预览版本、源文件身份、目标目录和同名冲突。执行中重查每一步。中途出错时报告已完成项和失败项。逐步撤销是在草稿阶段，落盘后尚无自动回滚。首版支持文件移动和改名，目录本身的移动、删除、覆盖和新建暂未开放。Linux 测试使用临时文件夹，Windows 桌面与 Shell 行为待真机验证。
+
+### 三种草稿视图
+
+- **全树视图**使用节点与连线显示当前草稿。可点「适应整棵树」缩到全景，用鼠标滚轮或按钮缩放，中键拖动或用滚动条平移。
+- **文件浏览**仅展示当前目录的直接子项。双击文件夹或选中后按 Enter 进入，支持返回访问历史和向上一级。
+- **桌面模拟**在根目录等于 Windows 当前用户的 Desktop 已知目录时出现。按主屏宽高比绘制，并尝试读取当前壁纸。安装 `requirements-desktop.txt` 可解码 JPEG 等常见壁纸格式。壁纸不可用时显示纯色。图标根据草稿自动排列，双击文件夹会打开模拟的文件浏览视图。快捷方式和普通文件在预览中没有启动动作。
+
+悬停显示绝对路径。已规划移动的条目同时显示扫描时路径与预览目标。三种视图复用同一次草稿预览，也一起响应上一步和下一步。Windows 桌面识别、壁纸和主屏尺寸分别使用 [SHGetKnownFolderPath](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderpath)、[SystemParametersInfoW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow) 和 [GetSystemMetrics](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsystemmetrics)。Windows 真机图形交互待验证。

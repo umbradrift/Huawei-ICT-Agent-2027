@@ -1,10 +1,11 @@
 """Desktop preview and confirmation for a FolderDraft database."""
 import argparse
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .folder_draft import FolderDraft
+from .folder_views import FolderViews, desktop_geometry
 
 
 def show(draft):
@@ -15,14 +16,9 @@ def show(draft):
     header.pack(fill="x")
     content = ttk.Frame(window, padding=(12, 0))
     content.pack(fill="both", expand=True)
-    tree = ttk.Treeview(content, columns=("kind",), selectmode="browse")
-    tree.heading("#0", text="文件夹和文件")
-    tree.heading("kind", text="类型")
-    tree.column("kind", width=90, stretch=False)
-    scrollbar = ttk.Scrollbar(content, orient="vertical", command=tree.yview)
-    tree.configure(yscrollcommand=scrollbar.set)
-    scrollbar.pack(side="right", fill="y")
-    tree.pack(side="left", fill="both", expand=True)
+    desktop = desktop_geometry()
+    root = Path(draft.preview()["root"]).resolve()
+    views = FolderViews(content, desktop if desktop and desktop[0] == root else None)
     footer = ttk.Frame(window, padding=12)
     footer.pack(fill="x")
     current = {}
@@ -30,12 +26,7 @@ def show(draft):
     def refresh():
         current.clear()
         current.update(draft.preview())
-        tree.delete(*tree.get_children())
-        for item in current["entries"]:
-            path = PurePosixPath(item["path"])
-            parent = path.parent.as_posix() if len(path.parts) > 1 else ""
-            tree.insert(parent, "end", iid=item["path"], text=path.name,
-                        values=("文件夹" if item["kind"] == "directory" else "文件",))
+        views.update(current)
         editable = current["status"] == "editable"
         status = {"editable": "草稿", "applied": "已应用",
                   "applying": "应用中或上次意外中断", "interrupted": "部分操作可能已应用"}
@@ -85,6 +76,8 @@ def show(draft):
     ttk.Button(footer, text="刷新预览", command=refresh).pack(side="left")
     apply.pack(side="right")
     refresh()
+    window.update_idletasks()
+    views.fit_tree()
     window.mainloop()
 
 
