@@ -43,6 +43,22 @@ class MemorySelectionTest(unittest.TestCase):
         self.assertEqual(requests[2]["expanded"], {"sent": output})
         self.assertEqual(output, self.memories[1].detail)
 
+    def test_batch_expansion_then_skip_entire_page(self):
+        steps = iter([{"action": "expand", "memory_ids": ["old", "sent"]},
+                      {"action": "next_page"}])
+        requests = []
+
+        def decide(prefix, request):
+            requests.append(request)
+            return next(steps)
+
+        result = answer_with_memory(self.prefix, "提交版本", lambda _: self.memories,
+                                    decide, lambda _, result: result)
+        self.assertNotIn("expanded", requests[0])
+        self.assertEqual(set(requests[1]["expanded"]), {"old", "sent"})
+        self.assertEqual(result["status"], "not_found")
+        self.assertNotIn("memory", result)
+
     def test_page_limit_and_clarification(self):
         def answer(prefix, result):
             self.assertEqual(result["status"], "not_found")
