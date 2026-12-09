@@ -1,0 +1,21 @@
+# 游戏截图样例索引
+
+共 15 张、12 款游戏，取自发行商提交的 Steam 或 Epic Games Store 公开媒体。样例用于验证识图、界面和证据工作流。部分是商店展示构图或带游戏画面的宣传拼图。帧数据、DPS、独占全屏捕获和悬浮框兼容性均需另做真实测试。热键实际截到的照片和这些参考图应分别标记来源。
+
+| 文件 | 游戏 | 画面 | 检查用途 | 出处 |
+|---|---|---|---|---|
+| `wuthering-waves-1.jpg` | Wuthering Waves | 场景展示 | 空间和场景识别 | [商店页面](https://store.steampowered.com/app/3513350/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3513350/e22709229f5dd8265db361feebf1a3809d3fad2b/ss_e22709229f5dd8265db361feebf1a3809d3fad2b.1920x1080.jpg?t=1794439536) |
+| `wuthering-waves-2.jpg` | Wuthering Waves | 战斗演示 | 特效重叠时寻找角色与动作 | [商店页面](https://store.steampowered.com/app/3513350/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3513350/d4b76c8968f3dde625744bdf2b621c4b176ecdb4/ss_d4b76c8968f3dde625744bdf2b621c4b176ecdb4.1920x1080.jpg?t=1794439536) |
+| `warframe-1.jpg` | Warframe | 场景与角色演示 | 高速动作和低对比场景 | [商店页面](https://store.steampowered.com/app/230410/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/230410/ss_ce00a212a29e9a6c1fc37b16dbd802b2844a901d.1920x1080.jpg?t=1796832826) |
+| `factorio-1.jpg` | Factorio | 俯视玩法画面 | 目标定位与遮挡 | [商店页面](https://store.steampowered.com/app/427520/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/427520/ss_36e4d8e5540805f5ed492d24d784ed9ba661752b.1920x1080.jpg?t=1792752343) |
+| `factorio-2.jpg` | Factorio | 夜间运行画面 | 区分正常低亮度画面与捕获黑屏 | [商店页面](https://store.steampowered.com/app/427520/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/427520/ss_0bf814493f247b6baa093511b46c352cf9e98435.1920x1080.jpg?t=1792752343) |
+| `cities-skylines-1.jpg` | Cities: Skylines | 城市鸟瞰 | 道路拓扑和设施定位 | [商店页面](https://store.steampowered.com/app/255710/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/255710/ss_e0f842c9327df9defabf120b6c59e1ba42f54a75.1920x1080.jpg?t=1796738892) |
+| `satisfactory-1.jpg` | Satisfactory | 工厂全景 | 交错传送带的可见证据 | [商店页面](https://store.steampowered.com/app/526870/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/526870/ss_9083ccf8fbb22c4068a6e233e3de343f815f9dc1.1920x1080.jpg?t=1791192059) |
+| `stardew-valley-1.jpg` | Stardew Valley | 矿区玩法画面 | 像素风、背包和低亮度 | [商店页面](https://store.steampowered.com/app/413150/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/413150/ss_9ac899fe2cda15d48b0549bba77ef8c4a090a71c.1920x1080.jpg?t=1786554168) |
+| `counter-strike-2-1.jpg` | Counter-Strike 2 | 对局场景演示 | 地图场景定位 | [商店页面](https://store.steampowered.com/app/730/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/ss_13bb35638c0267759276f511ee97064773b37a51.1920x1080.jpg?t=1793054556) |
+| `portal-2-1.jpg` | Portal 2 | 解谜演示 | 识别门户和物体关系 | [商店页面](https://store.steampowered.com/app/620/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/ss_6a4f5afdaa98402de9cf0b59fed27bab3256a6f4.1920x1080.jpg?t=1790187113) |
+| `street-fighter-6-1.jpg` | Street Fighter™ 6 | 世界巡游场景 | 区分非对战场景与训练模式 | [商店页面](https://store.steampowered.com/app/1364780/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1364780/ss_f62ce93269a6d8e0027853358af4d6368e2c4b93.1920x1080.jpg?t=1796690763) |
+| `civilization-vi-1.jpg` | Sid Meier’s Civilization® VI | 领袖与界面 | 菜单文字和视觉主体 | [商店页面](https://store.steampowered.com/app/289070/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/289070/ss_12cc6e1f4084de5bc0f66bfdbe3aaf3e59388b53.1920x1080.jpg?t=1792718069) |
+| `deep-rock-galactic-1.jpg` | Deep Rock Galactic | 角色物品界面 | 人物、装备槽和分类 | [商店页面](https://store.steampowered.com/app/548430/) · [原图](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/548430/351d8b4c3df1d640769e5d714ad2460e0c381b1c/ss_351d8b4c3df1d640769e5d714ad2460e0c381b1c.1920x1080.jpg?t=1796390924) |
+| `genshin-impact-1.jpg` | 原神 | 带游戏内画面的商店拼图 | 识别画面区域和外围宣传文字 | [商店页面](https://store.epicgames.com/p/genshin-impact) · [原图](https://cdn1.epicgames.com/spt-assets/99dc46c68ea14324964a856d18dcac5b/genshin-impact-1dot1.jpg) |
+| `genshin-impact-2.jpg` | 原神 | 带游戏内画面的商店拼图 | 辨认水下场景及界面状态 | [商店页面](https://store.epicgames.com/p/genshin-impact) · [原图](https://cdn2.unrealengine.com/egs-genshinimpact-cognospherepteltd-g1a-02-1920x1080-7accd2161abb.jpg) |
