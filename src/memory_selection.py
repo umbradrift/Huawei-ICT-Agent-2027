@@ -44,14 +44,14 @@ def answer_with_memory(
     *,
     page_size: int = 20,
     max_pages: int = 4,
-    max_expansions: int = 4,
+    max_expansions: int | None = None,
 ) -> str:
     """Rank once. Return the host's answer from its pre-search context.
 
     Adapters must send each call independently from the supplied prefix.
     Put the second argument after that prefix, in a trusted tool-result envelope.
     """
-    if min(page_size, max_pages, max_expansions) < 1:
+    if min(page_size, max_pages) < 1 or (max_expansions is not None and max_expansions < 1):
         raise ValueError("Lookup limits must be positive")
 
     saved_prefix = deepcopy(list(prefix))
@@ -67,10 +67,11 @@ def answer_with_memory(
     for offset in range(0, len(ranked), page_size):
         page = ranked[offset:offset + page_size]
         by_id = {memory.id: memory for memory in page}
+        budget = len(page) if max_expansions is None else min(len(page), max_expansions - expansions)
         request = {
             "rules": SELECTION_RULES,
             "query": query,
-            "remaining_expansions": max_expansions - expansions,
+            "remaining_expansions": budget,
             "candidates": [{"id": memory.id, "title": memory.title} for memory in page],
         }
         expanded = {}
@@ -99,10 +100,10 @@ def answer_with_memory(
                     or any(not isinstance(mid, str) or mid not in by_id or mid in expanded
                            for mid in ids) or len(set(ids)) != len(ids)):
                 raise ValueError("Expansion requires distinct, unseen IDs from the current page")
-            if len(ids) > max_expansions - expansions:
+            if len(ids) > budget - len(expanded):
                 raise ValueError("Expansion exceeds the remaining budget")
             expansions += len(ids)
             expanded.update((mid, by_id[mid].detail) for mid in ids)
             request["expanded"] = expanded
-            request["remaining_expansions"] = max_expansions - expansions
+            request["remaining_expansions"] = budget - len(expanded)
     return answer(deepcopy(saved_prefix), result)
