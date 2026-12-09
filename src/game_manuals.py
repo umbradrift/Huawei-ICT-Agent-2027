@@ -1,0 +1,149 @@
+"""On-demand game guides and an isolated worker for local guide refreshes."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import date
+from hashlib import sha256
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from threading import Lock
+from urllib.parse import urlsplit
+
+
+def _slug(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value):
+        raise ValueError("Expected a game or genre ID")
+    return value
+
+
+def _chapters(text):
+    parts = re.split(r"(?m)^## (.+?)\s*$", text)
+    return list(zip(parts[1::2], (part.strip() for part in parts[2::2]), strict=True))
+
+
+def _atomic_text(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as tmp:
+        staged = Path(tmp) / path.name
+        staged.write_text(text, encoding="utf-8")
+        staged.replace(path)
+
+
+@dataclass(frozen=True)
+class ResearchRequest:
+    game_id: str
+    game_name: str
+    genre_id: str
+    observed_version: str | None = None
+
+
+@dataclass(frozen=True)
+class ResearchDraft:
+    game_id: str
+    version: str
+    checked_on: date
+    sources: tuple[str, ...]
+    markdown: str
+
+
+class GameManuals:
+    """A bundled read-only corpus and an independently writable local directory."""
+
+    def __init__(self, bundled, local):
+        self.bundled = Path(bundled).resolve()
+        self.local = Path(local).resolve()
+        if self.local.is_relative_to(self.bundled):
+            raise ValueError("Local manuals require a separate directory")
+
+    def _guides(self, game_id, genre_id):
+        game = _slug(game_id)
+        genre = _slug(genre_id)
+        references = self.bundled / "reference" / game
+        paths = [
+            (self.local / f"{game}.md", "local"),
+            (self.bundled / "games" / f"{game}.md", "bundled"),
+            *((path, f"reference:{path.stem}")
+              for path in sorted(references.glob("*.md"))),
+            (self.bundled / "genres" / f"{genre}.md", "genre"),
+        ]
+        for path, origin in paths:
+            try:
+                text = path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                continue
+            chapters = _chapters(text)
+            if chapters:
+                yield origin, text, chapters
+
+    def index(self, game_id, genre_id):
+        """Return scope and section titles only, in resolution order."""
+        return [{"source": origin, "chapters": [title for title, _ in chapters]}
+                for origin, _, chapters in self._guides(game_id, genre_id)]
+
+    def read(self, game_id, genre_id, title, *, source=None):
+        """Read one section from the selected scope or use the normal precedence."""
+        for origin, text, chapters in self._guides(game_id, genre_id):
+            if source is not None and origin != source:
+                continue
+            for heading, body in chapters:
+                if heading == title:
+                    summary = text.split("\n## ", 1)[0].strip()
+                    return {"source": origin, "summary": summary, "title": heading, "body": body}
+        return None
+
+    def publish(self, request, draft):
+        """Publish a host-reviewed draft, keeping the previous local text addressable."""
+        game = _slug(request.game_id)
+        if (draft.game_id != game or not draft.version.strip()
+                or (request.observed_version and draft.version != request.observed_version)
+                or not draft.sources or not _chapters(draft.markdown)):
+            raise ValueError("Draft has incomplete or mismatched scope")
+        for url in draft.sources:
+            parsed = urlsplit(url)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
+                raise ValueError("Expected public HTTPS source links")
+        path = self.local / f"{game}.md"
+        text = (
+            f"# {request.game_name}\n\n"
+            f"版本 {draft.version}。查证日期 {draft.checked_on.isoformat()}。\n\n"
+            + draft.markdown.strip() + "\n\n## 资料来源\n\n"
+            + "\n".join(f"- <{url}>" for url in draft.sources) + "\n"
+        )
+        if path.exists():
+            previous = path.read_text(encoding="utf-8")
+            old_hash = sha256(previous.encode()).hexdigest()
+            _atomic_text(self.local / "history" / game / f"{old_hash}.md", previous)
+        _atomic_text(path, text)
+        return path
+
+
+class GameResearchWorker:
+    """Accepts public game metadata only. The host supplies research and review APIs."""
+
+    def __init__(self, manuals, research, review, *, workers=2):
+        self.manuals = manuals
+        self.research = research
+        self.review = review
+        self.executor = ThreadPoolExecutor(max_workers=workers)
+        self.jobs = {}
+        self.lock = Lock()
+
+    def submit(self, request):
+        game = _slug(request.game_id)
+        _slug(request.genre_id)
+        with self.lock:
+            pending = self.jobs.get(game)
+            if pending is not None and not pending.done():
+                return pending
+            future = self.executor.submit(self._run, request)
+            self.jobs[game] = future
+            return future
+
+    def _run(self, request):
+        draft = self.research(request)
+        if not self.review(request, draft):
+            raise ValueError("Guide research did not pass review")
+        return self.manuals.publish(request, draft)
+
+    def close(self):
+        self.executor.shutdown()
