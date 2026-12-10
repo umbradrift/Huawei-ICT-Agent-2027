@@ -87,7 +87,7 @@ def answer_with_memory(
         if related is not None and not searched_related:
             request["rules"] += (
                 "若已展开的记忆值得追查关联，返回 related、该 memory_id 和 mode"
-                "（detail 或 hybrid，后者用标题要素辅助）。每轮用户请求可查一次关联。"
+                "（默认 hybrid，结合详述与标题要素。仅做详述对照时可选 detail）。每轮用户请求可查一次关联。"
             )
         expanded = {}
         while True:
@@ -102,7 +102,7 @@ def answer_with_memory(
                 return answer(deepcopy(saved_prefix), result)
             memory_id = decision.get("memory_id")
             if action == "related":
-                mode = decision.get("mode", "detail")
+                mode = decision.get("mode", "hybrid")
                 if (related is None or searched_related or not isinstance(memory_id, str)
                         or memory_id not in expanded or mode not in ("detail", "hybrid")):
                     raise ValueError("Related lookup requires an expanded anchor and a valid mode")

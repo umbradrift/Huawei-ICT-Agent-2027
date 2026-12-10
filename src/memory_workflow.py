@@ -25,17 +25,24 @@ class MemoryStore:
         self.embed = embed
         self.embedding_model = embedding_model
         with closing(sqlite3.connect(path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS memories (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL, detail TEXT NOT NULL,
-                embedding_model TEXT NOT NULL, vector TEXT NOT NULL
+                embedding_model TEXT NOT NULL, vector TEXT NOT NULL, title_vector TEXT
             )""")
+            if "title_vector" not in {column[1] for column in db.execute("PRAGMA table_info(memories)")}:
+                db.execute("ALTER TABLE memories ADD COLUMN title_vector TEXT")
 
     def save(self, memory):
         vector = unit_vector(self.embed(memory.detail))
+        title_vector = unit_vector(self.embed(memory.title))
+        if len(title_vector) != len(vector):
+            raise ValueError("Title and detail embeddings must have the same dimensions")
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("INSERT INTO memories VALUES (?, ?, ?, ?, ?)",
+            db.execute("""INSERT INTO memories (id, title, detail, embedding_model, vector, title_vector)
+                          VALUES (?, ?, ?, ?, ?, ?)""",
                        (memory.id, memory.title, memory.detail,
-                        self.embedding_model, json.dumps(vector)))
+                        self.embedding_model, json.dumps(vector), json.dumps(title_vector)))
 
     def _rows(self):
         with closing(sqlite3.connect(self.path)) as db:
@@ -60,17 +67,40 @@ class MemoryStore:
         rows = self._rows()
         return self._rank_rows(rows, unit_vector(self.embed(query))) if rows else []
 
-    def related(self, memory_id, mode="detail"):
+    def related(self, memory_id, mode="hybrid"):
         if mode not in ("detail", "hybrid"):
             raise ValueError("Unknown related-memory mode")
         rows = self._rows()
         anchor = next((row for row in rows if row[0] == memory_id), None)
         if anchor is None:
             raise KeyError(memory_id)
-        title_vector = unit_vector(self.embed(anchor[1])) if mode == "hybrid" else None
+        detail_vector = json.loads(anchor[3])
+        title_vector = self._anchor_title_vector(anchor, len(detail_vector)) if mode == "hybrid" else None
         return self._rank_rows(
-            (row for row in rows if row[0] != memory_id), json.loads(anchor[3]), title_vector,
+            (row for row in rows if row[0] != memory_id), detail_vector, title_vector,
         )
+
+    def _anchor_title_vector(self, anchor, dimensions):
+        memory_id, title, _, _ = anchor
+        with closing(sqlite3.connect(self.path)) as db:
+            encoded, = db.execute(
+                "SELECT title_vector FROM memories WHERE id = ? AND embedding_model = ?",
+                (memory_id, self.embedding_model),
+            ).fetchone()
+        if encoded is not None:
+            return json.loads(encoded)
+
+        # Legacy rows are backfilled only if chosen as a hybrid lookup anchor.
+        vector = unit_vector(self.embed(title))
+        if len(vector) != dimensions:
+            raise ValueError("Title and detail embeddings must have the same dimensions")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                """UPDATE memories SET title_vector = ?
+                   WHERE id = ? AND embedding_model = ? AND title_vector IS NULL""",
+                (json.dumps(vector), memory_id, self.embedding_model),
+            )
+        return vector
 
 
 def run_turn(prefix, store, model):

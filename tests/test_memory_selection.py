@@ -63,7 +63,7 @@ class MemorySelectionTest(unittest.TestCase):
         linked = Memory("linked", "数电实验三｜附件｜已补传", "同一回执下补交截图")
         stages = iter([
             {"action": "expand", "memory_ids": ["old"]},
-            {"action": "related", "memory_id": "old", "mode": "hybrid"},
+            {"action": "related", "memory_id": "old"},
             {"action": "expand", "memory_ids": ["linked"]},
             {"action": "found", "memory_id": "linked"},
         ])

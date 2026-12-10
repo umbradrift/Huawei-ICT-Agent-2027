@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import sqlite3
 import unittest
 
 from src.memory_selection import Memory
@@ -7,7 +8,7 @@ from src.memory_workflow import MemoryStore, run_turn
 
 
 class MemoryWorkflowTest(unittest.TestCase):
-    def test_store_only_embeds_detail_and_reopens(self):
+    def test_store_persists_both_embeddings_and_reopens(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "memory.db"
             embedded = []
@@ -34,7 +35,43 @@ class MemoryWorkflowTest(unittest.TestCase):
             self.assertEqual(run_turn(prefix, store, model), "我记住了。")
             reopened = MemoryStore(path, embed, embedding_model="test-v1")
             self.assertEqual(reopened.rank("发图画质")[0].title, responses["title"]["title"])
-            self.assertEqual(embedded, [responses["summarize"]["detail"], "发图画质"])
+            self.assertEqual(embedded, [responses["summarize"]["detail"],
+                                        responses["title"]["title"], "发图画质"])
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute("SELECT title_vector FROM memories").fetchone(),
+                                 ("[1.0, 0.0]",))
+
+    def test_legacy_title_backfill_and_hybrid_default(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "memory.db"
+            with sqlite3.connect(path) as db:
+                db.execute("""CREATE TABLE memories (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, detail TEXT NOT NULL,
+                    embedding_model TEXT NOT NULL, vector TEXT NOT NULL
+                )""")
+                db.executemany("INSERT INTO memories VALUES (?, ?, ?, ?, ?)", [
+                    ("anchor", "锚点标题", "锚点详述", "test", "[1.0, 0.0]"),
+                    ("body", "候选一", "详述一", "test", "[1.0, 0.0]"),
+                    ("related", "候选二", "详述二", "test", "[0.8, 0.6]"),
+                ])
+            embedded = []
+
+            def embed(text):
+                embedded.append(text)
+                return [1, 0] if text == "查询" else [0, 1]
+
+            store = MemoryStore(path, embed, embedding_model="test")
+            self.assertEqual([m.id for m in store.rank("查询")], ["anchor", "body", "related"])
+            self.assertEqual(store.related("anchor", "detail")[0].id, "body")
+            self.assertEqual(embedded, ["查询"])
+            self.assertEqual(store.related("anchor")[0].id, "related")
+            reopened = MemoryStore(path, embed, embedding_model="test")
+            self.assertEqual(reopened.related("anchor")[0].id, "related")
+            self.assertEqual(embedded, ["查询", "锚点标题"])
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute(
+                    "SELECT id FROM memories WHERE title_vector IS NOT NULL"
+                ).fetchall(), [("anchor",)])
 
     def test_large_library_stops_at_half_and_does_not_write(self):
         class Store:
