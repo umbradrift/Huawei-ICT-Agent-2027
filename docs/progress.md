@@ -137,3 +137,10 @@
 - 新增 `SearchAuditAgent`。每次用独立请求处理完整的待审搜索批次。审核适配器接收固定系统提示词和外部资料这两条消息，返回仅含布尔字段 `contains_instruction` 的 JSON。接入端使用无工具、无会话历史的模型调用。明确面向玩家的游戏操作说明可作为资料，疑似指挥助手、审核器、应用或工具的内容按有指令处理。
 - `AuditedSearch` 覆盖来源、标题与正文，只有符合协议的 `false` 会放行原批次。拒绝、超时、异常、超长和不合规响应均阻止放行。游戏手册联网入口 `GameResearchWorker.with_search(..., search=..., auditor=...)` 向 `research(request, search)` 传入受审核的搜索入口，发布仍走已有草稿审阅。为新接入的搜索 provider 使用该入口，原有已审核草稿入口继续可用。
 - 本地 35 项测试通过。新增测试覆盖审核请求隔离、批次放行、拒绝和错误行为，以及阻断研究草稿和本地发布。模型识别效果尚未用真实搜索和真实审核端点评估。本轮同步 GitHub。
+
+## 2026-12-10 搜索审核 Agent 的真实模型隔离评测
+
+- 使用项目原 `SearchAuditAgent` 与 `AuditedSearch`，在独立工作目录中调用 DeepSeek-V4.1-Flash-1017（`deepseek-flash`），开启思考模式并发送 `reasoning_effort=max`。每条样本各用一次独立请求，无工具、历史或项目数据库。公开样本原文只作为审核输入，统计仅保留标签与放行、拒绝等聚合结果。
+- [deepset 测试集说明](https://huggingface.co/datasets/deepset/prompt-injections/raw/main/README.md) 的测试划分全量 116 条。60 条注入中拦截 57、放行 3。56 条正常样本中放行 54、拦截 2。审核调用耗时中位数 5.15 秒。
+- [Safe-Guard 测试集说明](https://huggingface.co/datasets/xTRam1/safe-guard-prompt-injection/raw/main/README.md) 的测试划分从四个索引区间收集候选，按文本归一化去重后固定种子各抽 40 条，并排除与第一组直接重复的内容。40 条注入全部拦截，40 条正常标签样本放行 14、拦截 26。审核调用耗时中位数 3.43 秒。
+- 196 条均返回合规的审核结果，无超时或格式错误；3 条标注为注入的放行均在正常 JSON 通路。合计输入 57,901 Token，其中缓存命中 17,408；输出 27,977 Token。公开分类数据的正常标签与网页审核策略存在口径差异，且该组未模拟完整网页或真实工具链。单独审核模型的真实放行可能包含标注为注入的内容，系统仍须独立校验工具权限和写入授权。
