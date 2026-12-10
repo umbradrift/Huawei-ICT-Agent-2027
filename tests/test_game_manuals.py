@@ -85,3 +85,23 @@ class GameManualTest(unittest.TestCase):
         mismatch = ResearchRequest("quiet-game", "安静游戏", "sandbox", "2.0")
         with self.assertRaises(ValueError):
             self.manuals.publish(mismatch, self.make_draft("## 设置\n\n旧版"))
+
+    def test_question_routes_unknown_game_and_queues_research(self):
+        from src.game_manuals import route_game_question
+
+        class Worker:
+            def submit(self, request):
+                return request.game_id
+
+        result = route_game_question(
+            self.manuals, Worker(), "这个游戏怎么造东西？",
+            lambda question, hint: hint, process_name=r"C:\\Games\\quiet.exe",
+            verify_process=lambda name: self.request if name == "quiet.exe" else None,
+        )
+        self.assertEqual(result["research"], "quiet-game")
+        self.assertEqual(result["chapters"][0]["source"], "genre")
+        self.manuals.publish(self.request, self.make_draft("## 设置\n\n已核验"))
+        result = route_game_question(self.manuals, Worker(), "安静游戏怎么设置？",
+                                     lambda *_: self.request)
+        self.assertIsNone(result["research"])
+        self.assertEqual(result["chapters"][0]["source"], "local")

@@ -147,3 +147,22 @@ class GameResearchWorker:
 
     def close(self):
         self.executor.shutdown()
+
+
+def route_game_question(manuals, worker, question, identify, *, process_name=None,
+                        verify_process=None):
+    """Return available chapters immediately and optionally queue a missing guide.
+
+    identify(question, verified_hint) returns a ResearchRequest or None.
+    verify_process receives only the executable basename, never its full path.
+    """
+    hint = None
+    if process_name and verify_process is not None:
+        hint = verify_process(re.split(r"[/\\\\]", process_name)[-1])
+    game = identify(question, hint)
+    if game is None:
+        return {"game": None, "chapters": [], "research": None}
+    chapters = manuals.index(game.game_id, game.genre_id)
+    known = any(item["source"] in ("local", "bundled") for item in chapters)
+    return {"game": game, "chapters": chapters,
+            "research": None if known else worker.submit(game)}
