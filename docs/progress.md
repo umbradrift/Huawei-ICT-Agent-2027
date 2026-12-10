@@ -85,3 +85,7 @@
 
 - 新增按 PID 采集 PresentMon、并发系统资源采样、证据判断和复测比较。提供桌面宿主可调用的 Python 接口、CLI 及[模型使用说明](game-performance-agent.md)。Linux 测试覆盖模拟数据，真实 Windows ETW、GPU 驱动及游戏内效果待测。
 - 内置 [PC 游戏图形设置手册](game-knowledge/graphics.md)，关联诊断报告、确认过的游戏菜单值与按章资料。更新 [性能助手工作流](game-performance-agent.md)，包含升降画质、补采数据、复测和恢复设置。
+
+## 模块工作流评审
+
+- 核对当前源码与设计，补齐 [八张模块流程图](workflow-review.md)，标记真实模型、Windows 联调和待实现模块。29 项本地测试通过。
