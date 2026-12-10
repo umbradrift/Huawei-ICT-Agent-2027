@@ -1,0 +1,89 @@
+diff --git a/src/worker.js b/src/worker.js
+index 7ccc912..0a11a84 100644
+--- a/src/worker.js
++++ b/src/worker.js
+@@ -284,6 +284,20 @@ async function history(env, owner, session, limit = 24) {
+   return result.results.reverse().map(row => ({ id: row.id, user: row.user_text, answer: row.answer, ...JSON.parse(row.audit) }));
+ }
+
++const MIN_MODEL_HISTORY = 12;
++const HISTORY_ROTATION = 4;
++
++async function chatHistory(env, owner, session) {
++  // Let the oldest turn stay in place until one whole block can be rotated out.
++  const result = await env.DB.prepare(`
++    SELECT user_text, answer FROM turns
++    WHERE owner=? AND session=?
++    ORDER BY created_ms DESC, id DESC
++    LIMIT (? + MAX((SELECT COUNT(*) FROM turns WHERE owner=? AND session=?) - ?, 0) % ?)
++  `).bind(owner, session, MIN_MODEL_HISTORY, owner, session, MIN_MODEL_HISTORY, HISTORY_ROTATION).all();
++  return result.results.reverse();
++}
++
+ async function chat(env, owner, session, text, id) {
+   const repeat = await env.DB.prepare('SELECT session,user_text,answer,audit FROM turns WHERE owner=? AND id=?').bind(owner, id).first();
+   if (repeat) {
+@@ -292,8 +306,8 @@ async function chat(env, owner, session, text, id) {
+   }
+   const usage = [], trace = [];
+   try {
+-    const previous = await history(env, owner, session, 12);
+-    const prefix = previous.flatMap(turn => [{ role: 'user', content: turn.user },
++    const previous = await chatHistory(env, owner, session);
++    const prefix = previous.flatMap(turn => [{ role: 'user', content: turn.user_text },
+       { role: 'assistant', content: turn.answer }]);
+     prefix.push({ role: 'user', content: text });
+     const plan = await ask(env, prefix, 'query', {
+diff --git a/tests/history.test.mjs b/tests/history.test.mjs
+new file mode 100644
+index 0000000..00c1f0f
+--- /dev/null
++++ b/tests/history.test.mjs
+@@ -0,0 +1,47 @@
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { DatabaseSync } from 'node:sqlite';
++import { test } from 'node:test';
++import worker from '../dist/server/index.js';
++
++test('keeps a stable prefix past turn 13 and rotates history in bounded blocks', async (t) => {
++  const db = new DatabaseSync(':memory:');
++  t.after(() => db.close());
++  db.exec(readFileSync(new URL('../drizzle/0000_memory_lab.sql', import.meta.url), 'utf8'));
++  const DB = {
++    prepare: sql => ({ bind: (...args) => ({
++      first: () => db.prepare(sql).get(...args),
++      all: () => ({ results: db.prepare(sql).all(...args) }),
++      run: () => db.prepare(sql).run(...args),
++    }) }),
++    batch: statements => statements.forEach(statement => statement.run()),
++  };
++  const requests = [];
++  let now = 0;
++  t.mock.method(Date, "now", () => ++now);
++  t.mock.method(globalThis, 'fetch', async (url, request) => {
++    assert.match(url, /chat\/completions$/);
++    const { messages } = JSON.parse(request.body);
++    const { stage } = JSON.parse(messages.at(-1).content);
++    if (stage === 'query') requests.push(messages.slice(0, -1));
++    return Response.json({ choices: [{ message: { content: JSON.stringify(stage === 'query'
++      ? { query: null } : { answer: '已收到', should_store_memory: false }) } }] });
++  });
++
++  for (let turn = 1; turn <= 18; turn++) {
++    const response = await worker.fetch(new Request('https://site.test/api/chat', {
++      method: 'POST',
++      headers: { origin: 'https://site.test', 'oai-authenticated-user-id': 'owner' },
++      body: JSON.stringify({ id: crypto.randomUUID(), text: `用户第 ${turn} 轮` }),
++    }), { BIGMODEL_API_KEY: 'test-only', DB });
++    assert.equal(response.status, 200);
++  }
++  assert.deepEqual(requests[13].slice(0, requests[12].length), requests[12]);
++  assert.deepEqual(requests[15].slice(0, requests[14].length), requests[14]);
++  const userMessages = requests.map(request => request.filter(msg => msg.role === 'user').map(msg => msg.content));
++  assert.deepEqual(userMessages[13], [...userMessages[12], '用户第 14 轮']);
++  assert.deepEqual(userMessages[15], [...userMessages[14], '用户第 16 轮']);
++  assert.deepEqual(userMessages[16], [...userMessages[15].slice(4), '用户第 17 轮']);
++  assert.deepEqual(userMessages[17], [...userMessages[16], '用户第 18 轮']);
++  assert.equal(Math.max(...userMessages.map(messages => messages.length)), 16);
++});

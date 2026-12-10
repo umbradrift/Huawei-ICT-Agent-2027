@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 import sqlite3
 import unittest
 
-from src.memory_selection import Memory
+from src.memory_selection import Memory, WRITE_RULES
 from src.memory_workflow import MemoryStore, run_turn
 
 
@@ -26,13 +26,23 @@ class MemoryWorkflowTest(unittest.TestCase):
                 "title": {"title": "发图偏好｜用途：分享｜画质：保留原图"},
             }
 
+            write_messages = []
+
             def model(stage, messages, payload):
+                if stage in ("summarize", "title"):
+                    write_messages.append(messages)
+                    self.assertNotIn("rules", payload)
                 if stage == "title":
                     self.assertEqual(payload["detail"], responses["summarize"]["detail"])
-                    self.assertEqual(messages[-1]["content"], responses["answer"]["answer"])
+                    self.assertEqual(messages, prefix + [
+                        {"role": "assistant", "content": responses["answer"]["answer"]},
+                        {"role": "user", "content": WRITE_RULES},
+                    ])
                 return responses[stage]
 
             self.assertEqual(run_turn(prefix, store, model), "我记住了。")
+            self.assertEqual(write_messages[0], write_messages[1])
+            self.assertEqual(prefix, [{"role": "user", "content": "以后发图用原图"}])
             reopened = MemoryStore(path, embed, embedding_model="test-v1")
             self.assertEqual(reopened.rank("发图画质")[0].title, responses["title"]["title"])
             self.assertEqual(embedded, [responses["summarize"]["detail"],

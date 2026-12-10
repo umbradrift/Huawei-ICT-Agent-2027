@@ -148,15 +148,18 @@ def run_turn(prefix, store, model):
     if not isinstance(answer, str) or not answer.strip() or type(should_store) is not bool:
         raise ValueError("Expected a nonempty answer and a boolean write decision")
     if should_store:
-        write_prefix = saved_prefix + [{"role": "assistant", "content": answer}]
+        # Keep shared writing instructions ahead of the adapter's stage discriminator.
+        write_prefix = saved_prefix + [
+            {"role": "assistant", "content": answer},
+            {"role": "user", "content": WRITE_RULES},
+        ]
         detail = call("summarize", write_prefix, {
-            "rules": WRITE_RULES,
             "instruction": "只输出总结后的完整记忆，填写 detail。",
         })["detail"]
         if not isinstance(detail, str) or not detail.strip():
             raise ValueError("Expected a nonempty full memory summary")
         title = call("title", write_prefix, {
-            "rules": WRITE_RULES, "detail": detail,
+            "detail": detail,
             "instruction": "只根据详述生成带字段的精简标题，填写 title。优先保留事情、对象、日期、版本、状态、编号等。已有足够信息时提取约 5–10 个短要素，缺失项略过。",
         })["title"]
         store.save(Memory(uuid4().hex, title, detail))
