@@ -101,14 +101,44 @@ class MemorySelectionTest(unittest.TestCase):
             )
             self.assertEqual(output, expected)
 
-    def test_unseen_id_and_unverified_hit_rejected(self):
-        for memory_id in ("old", "sent"):
-            with self.assertRaises(ValueError):
-                answer_with_memory(
-                    self.prefix, "提交版本", lambda _: iter(self.memories),
-                    lambda *_: {"action": "found", "memory_id": memory_id},
-                    lambda *_: self.fail("invalid hit reached the answer"), page_size=1,
-                )
+    def test_unverified_hit_gets_one_repair_then_selection_failure(self):
+        requests = []
+
+        def decide(_, payload):
+            requests.append(payload)
+            return {"action": "found", "memory_id": "old"}
+
+        result = answer_with_memory(
+            self.prefix, "提交版本", lambda _: self.memories,
+            decide, lambda _, result: result, page_size=1,
+        )
+        self.assertEqual(result["status"], "selection_failed")
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0]["candidates"], requests[1]["candidates"])
+        self.assertEqual(requests[1]["correction"]["reason"], "requires_expanded_id")
+
+    def test_related_reranks_visible_title_and_keeps_confirmed_support(self):
+        requests = []
+        choices = iter([
+            {"action": "expand", "memory_ids": [1]},
+            {"action": "related", "memory_id": "1"},
+            {"action": "expand", "memory_ids": ["2"]},
+            {"action": "found", "memory_id": "2", "support_id": "1"},
+        ])
+
+        def decide(_, payload):
+            requests.append(payload)
+            return next(choices)
+
+        result = answer_with_memory(
+            self.prefix, "提交版本", lambda _: self.memories, decide,
+            lambda prefix, payload: (prefix, payload), short_ids=True,
+            related=lambda _id, _mode: self.memories,
+        )
+        self.assertEqual(requests[2]["related_candidates"], [{"id": "2"}])
+        self.assertEqual(result[0], self.prefix)
+        self.assertEqual(result[1]["memory"]["id"], "sent")
+        self.assertEqual(result[1]["support"]["id"], "old")
 
 
 if __name__ == "__main__":

@@ -96,4 +96,4 @@ class MemoryWorkflowTest(unittest.TestCase):
 
         self.assertEqual(run_turn(prefix, Store(), model), "你指哪件事？")
         self.assertEqual([len(page) for page in pages], [30] * 5)
-        self.assertEqual([mid for page in pages for mid in page], list(range(150)))
+        self.assertEqual([mid for page in pages for mid in page], list(range(1, 151)))

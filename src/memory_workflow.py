@@ -140,7 +140,7 @@ def run_turn(prefix, store, model):
             saved_prefix, query, lambda _: iter(ranked[:cutoff]),
             lambda messages, request: call("select", messages, request), finish,
             page_size=page_size, max_pages=max(1, ceil(cutoff / page_size)),
-            related=getattr(store, "related", None),
+            related=getattr(store, "related", None), short_ids=True,
         )
 
     answer = response["answer"]
