@@ -80,3 +80,7 @@
 
 - 完成 [Windows 一键优化组件调研](windows-optimization-research.md)。定位 PCL2 原版的内存清理入口、作者公开的 Windows 原生接口线索，以及 PCL 社区版独立实现的操作范围。记录 PCL2、Mem Reduct、RAMMap、PresentMon 等工具的对接方式。
 - 整理磁盘空间、启动项、后台负载、游戏帧时间及按需修复等候选。建议先实现只读诊断与有目标的局部操作，并记录 Windows 真机对照指标。当前为调研，尚无优化模块或 Windows 真机结果。
+
+## 游戏性能诊断工作流
+
+- 新增按 PID 采集 PresentMon、并发系统资源采样、证据判断和复测比较。提供桌面宿主可调用的 Python 接口、CLI 及[模型使用说明](game-performance-agent.md)。Linux 测试覆盖模拟数据，真实 Windows ETW、GPU 驱动及游戏内效果待测。

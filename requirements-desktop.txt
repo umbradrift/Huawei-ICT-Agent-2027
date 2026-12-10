@@ -1,2 +1,4 @@
 # Windows wallpaper decoding in the folder preview.
 Pillow>=10
+# Concurrent CPU and physical memory sampling for game diagnosis.
+psutil>=5.9
