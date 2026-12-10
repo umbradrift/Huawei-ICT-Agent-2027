@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from urllib.parse import urlsplit
 
+from .search_audit import AuditedSearch
+
 
 def _slug(value):
     if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value):
@@ -134,7 +136,11 @@ class GameManuals:
 
 
 class GameResearchWorker:
-    """Accepts public game metadata only. The host supplies research and review APIs."""
+    """Accept public game metadata and publish host-reviewed drafts.
+
+    Network research uses with_search to receive a guarded search capability.
+    The basic constructor accepts a researcher that already supplies vetted drafts.
+    """
 
     def __init__(self, manuals, research, review, *, workers=2):
         self.manuals = manuals
@@ -143,6 +149,16 @@ class GameResearchWorker:
         self.executor = ThreadPoolExecutor(max_workers=workers)
         self.jobs = {}
         self.lock = Lock()
+
+    @classmethod
+    def with_search(cls, manuals, research, review, *, search, auditor, workers=2):
+        """Give research(request, search) access to screened public results."""
+        guarded_search = AuditedSearch(search, auditor)
+
+        def research_with_audit(request):
+            return research(request, guarded_search)
+
+        return cls(manuals, research_with_audit, review, workers=workers)
 
     def submit(self, request):
         game = _slug(request.game_id)

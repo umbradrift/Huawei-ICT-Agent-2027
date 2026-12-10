@@ -5,6 +5,7 @@ from threading import Event
 import unittest
 
 from src.game_manuals import GameManuals, GameResearchWorker, ResearchDraft, ResearchRequest
+from src.search_audit import SearchAuditAgent, SearchAuditRejected, SearchResult
 
 
 class GameManualTest(unittest.TestCase):
@@ -78,6 +79,38 @@ class GameManualTest(unittest.TestCase):
         self.assertEqual(seen, [self.request])
         self.assertEqual(self.manuals.index("quiet-game", "sandbox")[0]["source"], "local")
         self.assertIn("已按当前版本核验", self.manuals.read("quiet-game", "sandbox", "设置")["body"])
+
+    def test_network_research_checks_results_before_drafting(self):
+        drafted = []
+        reviewed = []
+        result = SearchResult("https://example.com/patch", "更新日志", "版本 1.2。")
+
+        def research(_, search):
+            drafted.extend(search("公开游戏更新"))
+            return self.make_draft("## 设置\n\n版本 1.2。")
+
+        def review(*_):
+            reviewed.append(True)
+            return True
+
+        for flag in ("true", "false"):
+            worker = GameResearchWorker.with_search(
+                self.manuals, research, review, search=lambda _: [result],
+                auditor=SearchAuditAgent(lambda _: '{"contains_instruction":' + flag + '}'),
+            )
+            with self.subTest(flag=flag):
+                try:
+                    pending = worker.submit(self.request)
+                    if flag == "true":
+                        with self.assertRaises(SearchAuditRejected):
+                            pending.result(timeout=3)
+                        self.assertEqual((drafted, reviewed), ([], []))
+                        self.assertFalse((self.local / "quiet-game.md").exists())
+                    else:
+                        self.assertEqual(pending.result(timeout=3), self.local / "quiet-game.md")
+                        self.assertEqual((drafted, reviewed), ([result], [True]))
+                finally:
+                    worker.close()
 
     def test_scope_validation(self):
         with self.assertRaises(ValueError):
