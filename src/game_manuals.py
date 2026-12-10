@@ -21,6 +21,22 @@ def _chapters(text):
     return list(zip(parts[1::2], (part.strip() for part in parts[2::2]), strict=True))
 
 
+def read_graphics_manual(topics=()):
+    """Return the catalog and decision rules plus explicitly selected sections."""
+    path = Path(__file__).resolve().parents[1] / "docs/game-knowledge/graphics.md"
+    chapters = {}
+    for heading, body in _chapters(path.read_text(encoding="utf-8")):
+        topic, title = heading.split(" ", 1)
+        chapters[topic] = {"title": title, "body": body}
+    selected = list(dict.fromkeys(("decision", *topics)))
+    if len(selected) > 5 or any(topic not in chapters for topic in selected):
+        raise ValueError("Choose up to four recognized graphics topics")
+    return {
+        "catalog": {topic: section["title"] for topic, section in chapters.items()},
+        "sections": {topic: chapters[topic] for topic in selected},
+    }
+
+
 def _atomic_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as tmp:

@@ -1,6 +1,6 @@
 import unittest
 
-from src.game_performance import analyze, compare
+from src.game_performance import analyze, compare, graphics_context
 
 
 def frames(ms, count=600, chain="game", pid="42", gpu="NA"):
@@ -38,3 +38,16 @@ class PerformanceTest(unittest.TestCase):
         self.assertEqual(compare(b, a)["status"], "observed_regression")
         self.assertEqual(compare(a, dict(b, scene="menu"))["status"], "incomparable")
         self.assertEqual(compare(a, a)["status"], "inconclusive")
+
+    def test_graphics_context_for_gpu_and_missing_capture(self):
+        report = self.run_sample(frames(35, gpu=32))
+        context = graphics_context(report, settings={"3D 渲染比例": "100%"})
+        self.assertEqual(context["confirmed_settings"], {"3D 渲染比例": "100%"})
+        self.assertEqual(list(context["manual"]["sections"]), ["decision", "resolution"])
+        self.assertIn("DLSS", context["manual"]["sections"]["resolution"]["body"])
+        for topic in context["manual"]["catalog"]:
+            self.assertIn(topic, graphics_context(report, topics=[topic])["manual"]["sections"])
+        with self.assertRaises(ValueError):
+            graphics_context(report, topics=["../unrelated"])
+        missing = graphics_context(self.run_sample([]), topics=["textures"])
+        self.assertEqual(list(missing["manual"]["sections"]), ["decision"])

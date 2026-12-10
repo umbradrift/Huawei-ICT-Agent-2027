@@ -13,6 +13,8 @@ import tempfile
 import time
 import uuid
 
+from .game_manuals import read_graphics_manual
+
 PRESENTMON_SHA256 = "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a"
 
 
@@ -58,11 +60,13 @@ def analyze(rows, pid, fps, scene, samples=(), disk_read_rates=()):
     measured = [(ms, gpu) for ms, gpu in slow if gpu is not None and gpu > 0]
     observations = []
     actions = []
+    graphics_topics = []
     if len(measured) >= max(5, .8 * len(slow)):
         ratio = statistics.median(gpu / ms for ms, gpu in measured)
         if ratio >= .85:
             observations.append(f"超预算帧中 GPU 活跃时间占帧间隔的中位数为 {ratio:.0%}")
             actions.append("临时降低一级渲染分辨率，在同一路线复测")
+            graphics_topics.append("resolution")
     if samples:
         observations.append(f"同期系统 CPU 峰值 {max(s[0] for s in samples):.0f}%，"
                             f"可用内存最低 {min(s[1] for s in samples)/2**30:.2f} GiB")
@@ -72,6 +76,8 @@ def analyze(rows, pid, fps, scene, samples=(), disk_read_rates=()):
         observations.append(f"同期整机磁盘峰值读取 {max(disk_read_rates)/2**20:.1f} MiB/s")
     if p99 > budget * 1.1 or long_frames:
         status = "investigate"
+        if not graphics_topics:
+            graphics_topics.extend(("platform", "presentation"))
         if not actions:
             actions.append("在同一路线补录 WPR 的 CPU 和磁盘活动，核对长帧发生时段")
     else:
@@ -83,7 +89,19 @@ def analyze(rows, pid, fps, scene, samples=(), disk_read_rates=()):
                 worst_frames=[{"seconds": stamp, "interval_ms": ms}
                               for ms, _, stamp in sorted(frames, key=lambda f: f[0], reverse=True)[:5]],
                 long_frames_per_min=60 * long_frames / duration, observations=observations,
-                suggested_trials=actions)
+                suggested_trials=actions, graphics_topics=graphics_topics)
+
+
+def graphics_context(report, *, settings=None, topics=None):
+    """Give the advisor the measured report, confirmed menu values and relevant manual."""
+    selected = report.get("graphics_topics", ()) if topics is None else topics
+    if report.get("status") == "insufficient":
+        selected = ()
+    return {
+        "report": report,
+        "confirmed_settings": dict(settings or {}),
+        "manual": read_graphics_manual(selected),
+    }
 
 
 def compare(before, after):
