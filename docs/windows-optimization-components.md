@@ -26,7 +26,7 @@
 | CompactGUI | 文件压缩专项 | v3.8.0 | 9,627 | [发行方页面](https://github.com/IridiumIO/CompactGUI/releases/tag/v3.8.0) |
 | LibreHardwareMonitor | 温度、功耗与负载采样 | v0.9.6 | 9,603 | [发行方页面](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/tag/v0.9.6) |
 | BleachBit | 磁盘清理专项 | v6.0.6 | 7,744 | [发行方页面](https://github.com/bleachbit/bleachbit/releases/tag/v6.0.6) |
-| PCL 社区版 | 启动器内存功能对照 | v2.15.1 | 5,269 | [发行方页面](https://github.com/PCL-Community/PCL-CE/releases/tag/v2.15.1) |
+| PCL 社区版 | 启动器参考，当前版本已移除内存优化 | v2.15.1 | 5,269 | [发行方页面](https://github.com/PCL-Community/PCL-CE/releases/tag/v2.15.1) |
 | WinDirStat | 磁盘空间定位 | release/v2.9.3 | 4,766 | [发行方页面](https://github.com/windirstat/windirstat/releases/tag/release/v2.9.3) |
 | CrystalDiskInfo | 磁盘健康读取 | 9.9.5 | 3,557 | [发行方页面](https://crystalmark.info/en/download/) |
 | PresentMon CLI | 现有性能分支的帧时间采集 | v2.6.1 | 2,744 | [发行方页面](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1) |
@@ -39,6 +39,8 @@
 | RAMMap | 物理内存组成和工作集观察 | 1.64 | — | [发行方页面](https://learn.microsoft.com/sysinternals/downloads/rammap) |
 
 PCL2 原版作者官网将下载指向爱发电发布帖。本次未取得可校验的原版安装包，已取得 PCL 社区版 x64。WPR、Storage Sense、powercfg 和 DISM 留给 Windows 宿主接入。 [PCL 作者官网](https://meloong.com/pcl) · [微软 WPR 文档](https://learn.microsoft.com/windows-hardware/test/wpt/windows-performance-recorder)
+
+已下载的 PCL 社区版 v2.15.1 已移除内存优化，只留作启动器参考。独立提取可参考仍含此功能的 v2.14.6 源码。 [移除记录](https://github.com/PCL-Community/PCL-CE/pull/3067) · [提取可行性](windows-optimization-research.md#pcl2-百宝箱内存优化)
 
 ## 文件校验与复现
 
