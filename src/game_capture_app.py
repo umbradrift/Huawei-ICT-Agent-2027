@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
+from .screenshot_panel import ScreenshotPanel, export_capture
 from .windows_game_capture import Windows, grab
 
 
@@ -63,6 +64,7 @@ class CaptureApp:
         self.target = tk.StringVar(value="尚未绑定游戏")
         ttk.Label(body, textvariable=self.target).pack(anchor="w", pady=(6, 0))
         self.status = tk.StringVar()
+        self.screenshot_panel = ScreenshotPanel(root, library, self.status)
         ttk.Label(body, textvariable=self.status, wraplength=495).pack(anchor="w", pady=(2, 8))
 
         toolbar = ttk.Frame(body)
@@ -84,6 +86,13 @@ class CaptureApp:
         actions.pack(anchor="e")
         ttk.Button(actions, text="导出原图", command=self.export_image).pack(side="left", padx=5)
         ttk.Button(actions, text="复制截图 ID", command=self.copy_id).pack(side="left")
+        vision_actions = ttk.Frame(body)
+        vision_actions.pack(anchor="e", pady=(8, 0))
+        ttk.Button(vision_actions, text="问这张图", command=self.ask_about_image).pack(side="left")
+        ttk.Button(vision_actions, text="记住截图",
+                   command=lambda: self.ask_about_image(remember=True)).pack(side="left", padx=5)
+        ttk.Button(vision_actions, text="回看记忆证据",
+                   command=self.screenshot_panel.evidence).pack(side="left")
 
         self.overlay = tk.Toplevel(root)
         self.overlay.withdraw()
@@ -268,22 +277,20 @@ class CaptureApp:
             self.root.clipboard_append(selected[0])
             self.status.set("已复制截图 ID。")
 
+    def ask_about_image(self, remember=False):
+        selected = self.rows.selection()
+        if selected:
+            self.screenshot_panel.start(self.game.get(), selected[0], remember)
+        else:
+            self.status.set("请先在图库里选一张截图。")
+
     def export_image(self):
         selected = self.rows.selection()
         if not selected:
             return
         record = self.library.get(self.game.get(), selected[0])
         if record:
-            extension = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}[record["encoding"]]
-            path = filedialog.asksaveasfilename(
-                parent=self.root, defaultextension=extension, initialfile=selected[0] + extension,
-            )
-            if path:
-                try:
-                    Path(path).write_bytes(record["image"])
-                    self.status.set("已导出原图。")
-                except OSError as error:
-                    self.status.set(f"导出失败：{error}")
+            export_capture(self.root, record, self.status)
 
     def import_image(self):
         path = filedialog.askopenfilename(parent=self.root, filetypes=[("截图", "*.png *.jpg *.jpeg *.webp")])
@@ -302,6 +309,7 @@ class CaptureApp:
     def close(self):
         self.stopping.set()
         self.worker.shutdown(wait=False, cancel_futures=True)
+        self.screenshot_panel.close()
         self.root.destroy()
 
 

@@ -137,6 +137,12 @@ class CaptureLibrary:
                 SELECT * FROM game_captures WHERE game_id = ? AND capture_id = ?
             """, (game_id, capture_id)).fetchone()
 
+    def source(self, game_id, capture_id):
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT source FROM game_captures WHERE game_id = ? AND capture_id = ?",
+                             (game_id, capture_id)).fetchone()
+            return row["source"] if row else None
+
 
 class CaptureSession:
     """A desktop host owns this session and calls it serially."""

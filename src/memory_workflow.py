@@ -1,12 +1,20 @@
 """Persistent memory and provider-neutral turn orchestration."""
 from contextlib import closing
 from copy import deepcopy
+from dataclasses import dataclass
 from math import ceil, fsum, isfinite, sqrt
 import json
+from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
 from .memory_selection import Memory, WRITE_RULES, answer_with_memory
+
+
+@dataclass(frozen=True)
+class ScreenshotEvidence:
+    game_id: str
+    capture_id: str
 
 
 def unit_vector(values):
@@ -33,7 +41,7 @@ class MemoryStore:
             if "title_vector" not in {column[1] for column in db.execute("PRAGMA table_info(memories)")}:
                 db.execute("ALTER TABLE memories ADD COLUMN title_vector TEXT")
 
-    def save(self, memory):
+    def save(self, memory, *, screenshot=None):
         vector = unit_vector(self.embed(memory.detail))
         title_vector = unit_vector(self.embed(memory.title))
         if len(title_vector) != len(vector):
@@ -43,6 +51,16 @@ class MemoryStore:
                           VALUES (?, ?, ?, ?, ?, ?)""",
                        (memory.id, memory.title, memory.detail,
                         self.embedding_model, json.dumps(vector), json.dumps(title_vector)))
+            if screenshot is not None:
+                db.execute("""CREATE TABLE IF NOT EXISTS memory_screenshots (
+                    memory_id TEXT PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+                    game_id TEXT NOT NULL, capture_id TEXT NOT NULL
+                )""")
+                db.execute("INSERT INTO memory_screenshots VALUES (?, ?, ?)",
+                           (memory.id, screenshot.game_id, screenshot.capture_id))
+
+    def screenshot_evidence(self, memory_id):
+        return read_screenshot_evidence(self.path, memory_id)
 
     def _rows(self):
         with closing(sqlite3.connect(self.path)) as db:
@@ -101,6 +119,19 @@ class MemoryStore:
                 (json.dumps(vector), memory_id, self.embedding_model),
             )
         return vector
+
+
+def read_screenshot_evidence(path, memory_id):
+    path = Path(path)
+    if not path.is_file():
+        return None
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute("""SELECT 1 FROM sqlite_master
+                             WHERE type = 'table' AND name = 'memory_screenshots'""").fetchone():
+            return None
+        saved = db.execute("SELECT game_id, capture_id FROM memory_screenshots WHERE memory_id = ?",
+                           (memory_id,)).fetchone()
+        return ScreenshotEvidence(*saved) if saved else None
 
 
 def run_turn(prefix, store, model):
