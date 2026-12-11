@@ -8,12 +8,17 @@ from .screenshot_assistant import Endpoint, configured_memory
 
 
 class GameChatPanel:
-    def __init__(self, owner, catalog, manuals, screenshots, select_game):
+    def __init__(self, owner, catalog, manuals, screenshots, select_game, tools,
+                 research, suggest_game, local_request):
         self.owner = owner
         self.catalog = catalog
         self.manuals = manuals
         self.screenshots = screenshots
         self.select_game = select_game
+        self.tools = tools
+        self.research = research
+        self.suggest_game = suggest_game
+        self.local_request = local_request
         self.window = None
         self.game = None
         self.group = "未分类"
@@ -46,6 +51,7 @@ class GameChatPanel:
         self.game_picker = ttk.Combobox(header, values=list(self.labels), state="readonly", width=30)
         self.game_picker.pack(side="left", padx=8)
         self.game_picker.bind("<<ComboboxSelected>>", self._pick_game)
+        self.tools(header).pack(side="right")
         self.transcript = tk.Text(body, state="disabled", wrap="word", width=65, height=19)
         self.transcript.pack(fill="both", expand=True, pady=8)
         attachments = ttk.Frame(body)
@@ -63,6 +69,11 @@ class GameChatPanel:
         ttk.Button(controls, text="发送", command=self.send).pack(side="right")
         self.status = ttk.Label(body, textvariable=self.screenshots.status, wraplength=545)
         self.status.pack(anchor="w", pady=(5, 0))
+
+    def add_game(self, game):
+        self.labels[f"{game.name} · {game.game_id}"] = game
+        if self.window is not None:
+            self.game_picker.configure(values=list(self.labels))
 
     def update_game(self, game, group):
         if (game, group) != (self.game, self.group):
@@ -105,6 +116,9 @@ class GameChatPanel:
         if not question or len(question) > 4000:
             self.screenshots.status.set("请输入 1 至 4000 字的问题。")
             return
+        if self.local_request(question):
+            self.input.delete(0, "end")
+            return
         game, group, evidence = self.game, self.group, self.evidence
         try:
             scope = "ICT_VISION" if evidence or not os.environ.get("ICT_CHAT_BASE_URL") else "ICT_CHAT"
@@ -128,6 +142,7 @@ class GameChatPanel:
             notice += f"\n向 {embedding.base} 发送文本检索词，允许模型读取本轮相关个人记忆。"
         if not messagebox.askyesno("确认发送本轮对话", notice, parent=self.window):
             return
+        self.research(game)
 
         def run():
             store = configured_memory(self.screenshots.memory_path, embedding) if embedding else None
@@ -137,6 +152,8 @@ class GameChatPanel:
             self.history.setdefault(group, []).append((question, reply))
             if self.group == group:
                 self._render()
+                if reply.suggested_game:
+                    self.suggest_game(reply.suggested_game)
             if reply.memory is not None:
                 def save():
                     store = configured_memory(self.screenshots.memory_path, embedding)

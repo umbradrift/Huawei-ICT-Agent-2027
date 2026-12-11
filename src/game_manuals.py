@@ -76,6 +76,7 @@ class ResearchRequest:
     game_name: str
     genre_id: str
     observed_version: str | None = None
+    region: str | None = None
 
 
 @dataclass(frozen=True)
@@ -238,7 +239,7 @@ class GameResearchWorker:
                     if type(topic) is not str or topic not in _RESEARCH_TOPICS or topic in used_topics:
                         raise ValueError("Invalid or repeated game guide search topic")
                     query = " ".join(filter(None, (
-                        request.game_name, request.observed_version, _RESEARCH_TOPICS[topic],
+                        request.game_name, request.observed_version, request.region, _RESEARCH_TOPICS[topic],
                     )))
                     try:
                         results = search_game(query)
@@ -289,8 +290,8 @@ class GameResearchWorker:
             raise ValueError("Guide research did not pass review")
         return self.manuals.publish_new(request, draft)
 
-    def close(self):
-        self.executor.shutdown()
+    def close(self, *, wait=True):
+        self.executor.shutdown(wait=wait, cancel_futures=not wait)
 
 
 def route_game_question(manuals, worker, question, identify, *, process_name=None,

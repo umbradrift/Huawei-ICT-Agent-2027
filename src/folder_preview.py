@@ -8,8 +8,8 @@ from .folder_draft import FolderDraft
 from .folder_views import FolderViews, desktop_geometry
 
 
-def show(draft):
-    window = tk.Tk()
+def show(draft, *, parent=None):
+    window = tk.Toplevel(parent) if parent is not None else tk.Tk()
     window.title("文件夹整理预览")
     window.geometry("850x580")
     header = ttk.Label(window, padding=12)
@@ -78,7 +78,9 @@ def show(draft):
     refresh()
     window.update_idletasks()
     views.fit_tree()
-    window.mainloop()
+    if parent is None:
+        window.mainloop()
+    return window
 
 
 if __name__ == "__main__":

@@ -13,10 +13,15 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
+from .cleanup_panel import CleanupPanel
+from .dps_panel import open_dps
+from .file_task_panel import open_file_task
 from .game_chat_panel import GameChatPanel
 from .game_conversation import GameCatalog
 from .game_manuals import GameManuals
 from .memory_workflow import ScreenshotEvidence
+from .performance_panel import PerformancePanel
+from .research_panel import ResearchPanel
 from .screenshot_panel import ScreenshotPanel, export_capture
 from .windows_game_capture import Windows, grab
 
@@ -74,8 +79,13 @@ class CaptureApp:
         self.screenshot_panel = ScreenshotPanel(root, library, self.status)
         bundled = Path(__file__).resolve().parents[1] / "docs" / "game-knowledge"
         self.catalog = GameCatalog(bundled)
-        self.chat = GameChatPanel(root, self.catalog, GameManuals(bundled, library.path.parent / "game-manuals"),
-                                  self.screenshot_panel, self.select_game)
+        manuals = GameManuals(bundled, library.path.parent / "game-manuals")
+        self.research = ResearchPanel(root, self.catalog, manuals, self.screenshot_panel)
+        self.cleanup = CleanupPanel(root, self.screenshot_panel)
+        self.performance = PerformancePanel(root, self.screenshot_panel, self.windows.inspect)
+        self.chat = GameChatPanel(root, self.catalog, manuals, self.screenshot_panel, self.select_game,
+                                  self.tools_menu, self.research.ask_missing, self.suggest_game,
+                                  self.cleanup.local_request)
         ttk.Label(body, textvariable=self.status, wraplength=495).pack(anchor="w", pady=(2, 8))
 
         toolbar = ttk.Frame(body)
@@ -99,6 +109,7 @@ class CaptureApp:
         ttk.Button(actions, text="复制截图 ID", command=self.copy_id).pack(side="left")
         vision_actions = ttk.Frame(body)
         vision_actions.pack(anchor="e", pady=(8, 0))
+        self.tools_menu(vision_actions).pack(side="right", padx=(5, 0))
         ttk.Button(vision_actions, text="游戏对话", command=self.open_chat).pack(side="left", padx=(0, 5))
         ttk.Button(vision_actions, text="问这张图", command=self.ask_about_image).pack(side="left")
         ttk.Button(vision_actions, text="记住截图",
@@ -121,6 +132,40 @@ class CaptureApp:
                daemon=True).start()
         root.after(40, self.poll_events)
         root.after(250, self.update_overlay)
+
+    def tools_menu(self, parent):
+        button = ttk.Menubutton(parent, text="工具")
+        menu = tk.Menu(button, tearoff=False)
+        target_owner = lambda: self.chat.window if self.chat.window and self.chat.window.winfo_viewable() else self.root
+        actions = [
+            ("游戏性能调优", lambda: self.performance.open(self.capture_group or "未绑定", self.window)),
+            ("登记冷门游戏", lambda: self.research.register(self.register_game)),
+            ("研究缺失手册", lambda: self.research.ask_missing(self.identity, retry=True)),
+            ("全队 DPS", lambda: open_dps(target_owner(), self.screenshot_panel, self.game_id)),
+            ("文件助手", lambda: open_file_task(target_owner(), self.screenshot_panel)),
+            ("内存清理参数", self.cleanup.edit),
+            ("内存参数恢复手册", self.cleanup.guide),
+            ("一键内存整理", self.cleanup.user_launch),
+        ]
+        for label, action in actions:
+            menu.add_command(label=label, command=action)
+        button.configure(menu=menu)
+        return button
+
+    def register_game(self, game):
+        self.chat.add_game(game)
+        self.select_game(game)
+
+    def suggest_game(self, name):
+        if not messagebox.askyesno("确认游戏", f"将这轮提到的「{name}」设为当前游戏？",
+                                   parent=self.chat.window):
+            return
+        existing = next((game for game in self.catalog.games.values() if game.name.casefold() == name.casefold()),
+                        None) or self.catalog.identify(name)
+        if existing:
+            self.select_game(existing)
+        else:
+            self.research.register(self.register_game, name)
 
     def exclude_from_capture(self, window):
         user = self.windows.user
@@ -196,7 +241,7 @@ class CaptureApp:
             self.status.set("请在目标游戏的窗口保持前台，再按绑定快捷键。")
             return
         self.window = window
-        identity = self.catalog.identify(window.executable, self.windows.process_path(window))
+        identity = self.research.registry.identify(window.executable, self.windows.process_path(window))
         self.bound_identity = identity
         self.capture_group = identity.game_id if identity else Path(window.executable).stem.casefold()
         self.set_chat_game(identity)
@@ -213,6 +258,7 @@ class CaptureApp:
         ) and self.window == window and not self.busy:
             self.bound_identity = identity
             self.capture_group = identity.game_id
+            self.research.registry.bind_process(identity, window.executable, self.windows.process_path(window))
         self.set_chat_game(identity)
 
     def set_chat_game(self, identity):
@@ -366,6 +412,7 @@ class CaptureApp:
         self.stopping.set()
         self.worker.shutdown(wait=False, cancel_futures=True)
         self.screenshot_panel.close()
+        self.research.close()
         self.root.destroy()
 
 

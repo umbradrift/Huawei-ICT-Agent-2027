@@ -54,7 +54,7 @@
 
 `src.file_agent.FileAgent(roots)` 由宿主传入已授权的根目录映射。模型可以先调用 `list_search_roots()`。当前 `search_files(root_id, name, limit=20)` 支持文件名或片段，采用有条目预算的目录遍历，精确文件名排在最前。每个结果的 `id` 作为后续调用的 `candidate_id`。索引、扩展名或日期独立过滤、取消搜索、云占位识别和修改工具属于后续能力。对搜索结果仍需结合版本证据判断。
 
-`run_file_task(request, agent, decide)` 负责模型决策和工具反馈循环。宿主把本手册规则作为模型指令，通过 `decide(request, tools, history)` 返回 `{"tool":"…","arguments":{…}}` 或 `{"answer":"…"}`。已有记忆确认出的文件名、日期和回执可作为搜索线索交给模型。定位或打开的 `dispatched` 表示系统已接收调用，桌面上最终显示情况待真机验证。运行器和记忆模块已有独立入口，统一模型 API 和桌面宿主待接入。
+`run_file_task(request, agent, decide)` 负责模型决策和工具反馈循环。宿主把本手册规则作为模型指令，通过 `decide(request, tools, history)` 返回 `{"tool":"…","arguments":{…}}` 或 `{"answer":"…"}`。已有记忆确认出的文件名、日期和回执可作为搜索线索交给模型。定位或打开的 `dispatched` 表示系统已接收调用，桌面上最终显示情况待真机验证。从桌面「工具 → 文件助手」可选择授权目录，发起自然语言任务，按需引用已核验记忆，确认候选操作并打开草稿预览。[桌面入口](desktop-workflows.md)
 
 ## 文件夹草稿和模拟预览
 

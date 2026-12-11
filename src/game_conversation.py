@@ -7,7 +7,7 @@ import re
 from .game_manuals import read_graphics_manual
 from .memory_selection import Memory
 from .memory_workflow import ScreenshotEvidence, run_turn
-from .screenshot_assistant import _visual_attachment
+from .screenshot_assistant import visual_attachment
 
 
 # Channel-specific game binaries and well-known names that differ from the guide ID.
@@ -79,6 +79,7 @@ class GameReply:
     sources: tuple[str, ...]
     memory: Memory | None = None
     evidence: ScreenshotEvidence | None = None
+    suggested_game: str | None = None
 
 
 class GameConversation:
@@ -110,7 +111,7 @@ class GameConversation:
             record = self.library.get(evidence.game_id, evidence.capture_id)
             if record is None:
                 raise ValueError("截图已无法在对应图库中打开。")
-            attachment = _visual_attachment(record)
+            attachment = visual_attachment(record)
             image_info = {"source": source, "captured_at": record["captured_at"]}
 
         scope = {
@@ -128,8 +129,10 @@ class GameConversation:
                     chapters[str(len(chapters) + 1)] = {"source": book["source"], "title": heading}
                     headings.add(heading)
         selected_sections, graphics_sections, drafted = [], [], []
+        suggested_game = None
 
         def call(stage, messages, payload):
+            nonlocal suggested_game
             data = {**payload, "game": scope}
             if stage == "query":
                 data.update({
@@ -142,7 +145,14 @@ class GameConversation:
                     "output": {"manual_ids": ["编号"], "graphics_topics": ["主题"],
                                "query": "string or null"},
                 })
+                if game is None:
+                    data["instruction"] += "用户本轮明确给出你能识别的公开游戏名时，可填 suggested_game。禁止猜测或填个人信息。"
+                    data["output"]["suggested_game"] = "string or null"
                 plan = self.model(stage, messages, data, None)
+                name = plan.get("suggested_game")
+                if game is None and isinstance(name, str) and 1 <= len(name.strip()) <= 100:
+                    if name.strip().casefold() in question.casefold():
+                        suggested_game = name.strip()
                 for key in self._choices(plan, "manual_ids", chapters, 3):
                     section = chapters[key]
                     loaded = self.manuals.read(game.game_id, game.genre_id, section["title"], source=section["source"])
@@ -171,7 +181,7 @@ class GameConversation:
             if game.name.casefold() not in memory.title.casefold():
                 memory = Memory(memory.id, f"{game.name} · {memory.title}", memory.detail)
         labels = tuple(section["title"] for section in selected_sections + graphics_sections)
-        return GameReply(answer, labels, memory, evidence if memory else None)
+        return GameReply(answer, labels, memory, evidence if memory else None, suggested_game)
 
     @staticmethod
     def _choices(plan, key, options, limit):

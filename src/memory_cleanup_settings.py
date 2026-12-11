@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 DEFAULT = {"mode": "default"}
@@ -41,3 +42,31 @@ def settings_tool(path):
         return {"mode": mode}
 
     return set_memory_cleanup_mode
+
+
+class CleanupSettings:
+    """Read-only manual and a single host-bound settings write capability."""
+
+    def __init__(self, path, manual):
+        self.path = Path(path)
+        self._manual = Path(manual)
+        self._write = settings_tool(self.path)
+
+    def call(self, tool, arguments):
+        if tool == "read_cleanup_manual" and arguments == {}:
+            return self._manual.read_text(encoding="utf-8")
+        if tool == "set_memory_cleanup_mode" and arguments.keys() == {"mode"}:
+            return self._write(arguments["mode"])
+        raise ValueError("未知的内存参数操作。")
+
+    @staticmethod
+    def requested_mode(text):
+        normalized = text.strip().casefold()
+        matches = set()
+        if re.search(r"\bdefault\b|默认|普通", normalized):
+            matches.add("default")
+        if re.search(r"\bfull\b|全量", normalized):
+            matches.add("full")
+        if len(matches) != 1 or any(word in normalized for word in ("不要", "别", "不改")):
+            raise ValueError("请明确要求切换为普通清理或全量清理。")
+        return matches.pop()
