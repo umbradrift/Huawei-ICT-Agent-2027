@@ -1,6 +1,6 @@
 # 桌面功能启动与逐模块验收
 
-进入仓库，在已连接的 Windows x64 桌面上启动 `python -m src.game_capture_app`。依赖、绑定快捷键及模型凭据见 [游戏助手启动说明](game-assistant-design.md)。主窗口和游戏对话的「工具」菜单均提供下列操作。各模块可以分别运行和验证。
+进入仓库，在已连接的 Windows x64 桌面上启动 `python -m src.game_capture_app`。依赖、绑定快捷键及模型凭据见 [游戏助手启动说明](game-assistant-design.md)。主窗口和游戏对话的「工具」菜单均提供下列操作。各模块可以分别运行和验证。需要操作公开网页时，安装 [独立网页操作工具](browser-tool.md)。
 
 | 模块 | 真机验收路径 | 条件 |
 | --- | --- | --- |

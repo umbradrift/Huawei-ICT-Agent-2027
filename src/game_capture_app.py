@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
+from .browser_panel import open_browser_task
 from .cleanup_panel import CleanupPanel
 from .dps_panel import open_dps
 from .file_task_panel import open_file_task
@@ -138,6 +139,7 @@ class CaptureApp:
         menu = tk.Menu(button, tearoff=False)
         target_owner = lambda: self.chat.window if self.chat.window and self.chat.window.winfo_viewable() else self.root
         actions = [
+            ("网页操作", lambda: open_browser_task(target_owner(), self.screenshot_panel)),
             ("游戏性能调优", lambda: self.performance.open(self.capture_group or "未绑定", self.window)),
             ("登记冷门游戏", lambda: self.research.register(self.register_game)),
             ("研究缺失手册", lambda: self.research.ask_missing(self.identity, retry=True)),

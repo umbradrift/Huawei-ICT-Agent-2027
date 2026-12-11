@@ -1,0 +1,2 @@
+# Optional isolated browser tasks. Install the separate Chromium runtime with Playwright.
+playwright>=1.62,<2
