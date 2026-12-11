@@ -119,7 +119,7 @@ class GameManualTest(unittest.TestCase):
 
         def search(query):
             events.append("search")
-            self.assertEqual(query, "安静游戏 1.2 官方 更新日志 玩法 设置")
+            self.assertEqual(query, "安静游戏 1.2 官方 图形设置 性能")
             return [result]
 
         def audit(messages):
@@ -129,11 +129,15 @@ class GameManualTest(unittest.TestCase):
             return '{"contains_instruction":false}'
 
         def model(messages):
-            events.append("draft")
-            self.assertEqual([message["role"] for message in messages], ["system", "user"])
-            payload = json.loads(messages[1]["content"])
-            self.assertEqual(payload, {"game": vars(self.request), "sources": [vars(result)]})
-            return json.dumps({"version": "1.2", "markdown": "## 设置\n\n开放设置入口。"})
+            self.assertEqual(json.loads(messages[1]["content"]), {"game": vars(self.request)})
+            if len(messages) == 2:
+                events.append("request_search")
+                return '{"action":"search","topic":"settings"}'
+            events.append("confirm")
+            self.assertEqual([m["role"] for m in messages], ["system", "user", "assistant", "user"])
+            self.assertEqual(json.loads(messages[-1]["content"]), {"search_results": [vars(result)]})
+            return json.dumps({"action": "confirm_and_submit", "confirmed": True,
+                               "version": "1.2", "markdown": "## 设置\n\n开放设置入口。"})
 
         def review(request, draft):
             events.append("review")
@@ -149,7 +153,7 @@ class GameManualTest(unittest.TestCase):
         self.assertEqual(routed["chapters"][0]["source"], "genre")
         self.assertEqual(routed["research"].result(timeout=3), self.local / "quiet-game.md")
         self.assertEqual(list(self.local.iterdir()), [self.local / "quiet-game.md"])
-        self.assertEqual(events, ["search", "audit", "draft", "review"])
+        self.assertEqual(events, ["request_search", "search", "audit", "confirm", "review"])
         section = self.manuals.read("quiet-game", "sandbox", "设置")
         self.assertEqual(section["provenance"], "external_research")
         self.assertIsNone(route_game_question(self.manuals, worker, "设置在哪？", identify)["research"])
@@ -161,16 +165,40 @@ class GameManualTest(unittest.TestCase):
         other.write_text("现有文件", encoding="utf-8")
         worker = GameResearchWorker.with_model(
             self.manuals, lambda _: json.dumps({
-                "version": "1.2", "markdown": "## 设置\n\n资料", "path": str(other),
+                "action": "confirm_and_submit", "confirmed": True, "version": "1.2",
+                "markdown": "## 设置\n\n资料", "path": str(other),
             }), lambda *_: self.fail("Invalid draft reached review"),
             search=lambda _: [result],
             auditor=SearchAuditAgent(lambda _: '{"contains_instruction":false}'),
         )
         self.addCleanup(worker.close)
-        with self.assertRaisesRegex(ValueError, "Invalid game guide draft"):
+        with self.assertRaisesRegex(ValueError, "Invalid game guide action"):
             worker.submit(self.request).result(timeout=3)
         self.assertEqual(other.read_text(encoding="utf-8"), "现有文件")
         self.assertEqual(list(self.local.iterdir()), [other])
+
+    def test_research_actions_require_allowed_topic_and_explicit_confirmation(self):
+        attempted_actions = [
+            {"action": "read_document", "path": "other.md"},
+            {"action": "search", "query": "something else"},
+            {"action": "search", "topic": "unrelated"},
+            {"action": "confirm_and_submit", "confirmed": False, "version": "1.2", "markdown": "草稿"},
+            {"action": "confirm_and_submit", "confirmed": True, "version": "1.2", "markdown": "草稿"},
+        ]
+        for action in attempted_actions:
+            with self.subTest(action=action):
+                worker = GameResearchWorker.with_model(
+                    self.manuals, lambda _: json.dumps(action),
+                    lambda *_: self.fail("Invalid action reached review"),
+                    search=lambda _: self.fail("Invalid action reached search"),
+                    auditor=SearchAuditAgent(lambda _: self.fail("Invalid action reached audit")),
+                )
+                try:
+                    with self.assertRaises(ValueError):
+                        worker.submit(self.request).result(timeout=3)
+                finally:
+                    worker.close()
+                self.assertFalse(self.local.exists())
 
     def test_concurrent_workers_create_at_most_one_document(self):
         barrier = Barrier(2)
