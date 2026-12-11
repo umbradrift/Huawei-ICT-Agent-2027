@@ -1,10 +1,11 @@
 from datetime import date
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Barrier, Event
 import unittest
 
-from src.game_manuals import GameManuals, GameResearchWorker, ResearchDraft, ResearchRequest
+from src.game_manuals import GameManuals, GameResearchWorker, ResearchDraft, ResearchRequest, route_game_question
 from src.search_audit import SearchAuditAgent, SearchAuditRejected, SearchResult
 
 
@@ -112,6 +113,103 @@ class GameManualTest(unittest.TestCase):
                 finally:
                     worker.close()
 
+    def test_missing_guide_routes_to_isolated_model_and_creates_one_document(self):
+        events = []
+        result = SearchResult("https://example.com/patch", "更新日志", "开放设置入口。")
+
+        def search(query):
+            events.append("search")
+            self.assertEqual(query, "安静游戏 1.2 官方 更新日志 玩法 设置")
+            return [result]
+
+        def audit(messages):
+            events.append("audit")
+            payload = json.loads(messages[1]["content"])
+            self.assertEqual(json.loads(payload["search_content"]), [vars(result)])
+            return '{"contains_instruction":false}'
+
+        def model(messages):
+            events.append("draft")
+            self.assertEqual([message["role"] for message in messages], ["system", "user"])
+            payload = json.loads(messages[1]["content"])
+            self.assertEqual(payload, {"game": vars(self.request), "sources": [vars(result)]})
+            return json.dumps({"version": "1.2", "markdown": "## 设置\n\n开放设置入口。"})
+
+        def review(request, draft):
+            events.append("review")
+            self.assertEqual((request, draft.sources), (self.request, (result.source,)))
+            return True
+
+        worker = GameResearchWorker.with_model(
+            self.manuals, model, review, search=search, auditor=SearchAuditAgent(audit),
+        )
+        self.addCleanup(worker.close)
+        identify = lambda *_: self.request
+        routed = route_game_question(self.manuals, worker, "设置在哪？私有备注 Q31", identify)
+        self.assertEqual(routed["chapters"][0]["source"], "genre")
+        self.assertEqual(routed["research"].result(timeout=3), self.local / "quiet-game.md")
+        self.assertEqual(list(self.local.iterdir()), [self.local / "quiet-game.md"])
+        self.assertEqual(events, ["search", "audit", "draft", "review"])
+        section = self.manuals.read("quiet-game", "sandbox", "设置")
+        self.assertEqual(section["provenance"], "external_research")
+        self.assertIsNone(route_game_question(self.manuals, worker, "设置在哪？", identify)["research"])
+
+    def test_isolated_model_cannot_choose_destination(self):
+        result = SearchResult("https://example.com/patch", "更新日志", "开放设置入口。")
+        other = self.local / "other-game.md"
+        self.local.mkdir()
+        other.write_text("现有文件", encoding="utf-8")
+        worker = GameResearchWorker.with_model(
+            self.manuals, lambda _: json.dumps({
+                "version": "1.2", "markdown": "## 设置\n\n资料", "path": str(other),
+            }), lambda *_: self.fail("Invalid draft reached review"),
+            search=lambda _: [result],
+            auditor=SearchAuditAgent(lambda _: '{"contains_instruction":false}'),
+        )
+        self.addCleanup(worker.close)
+        with self.assertRaisesRegex(ValueError, "Invalid game guide draft"):
+            worker.submit(self.request).result(timeout=3)
+        self.assertEqual(other.read_text(encoding="utf-8"), "现有文件")
+        self.assertEqual(list(self.local.iterdir()), [other])
+
+    def test_concurrent_workers_create_at_most_one_document(self):
+        barrier = Barrier(2)
+
+        def review(*_):
+            barrier.wait(timeout=3)
+            return True
+
+        workers = [
+            GameResearchWorker(self.manuals, lambda _: self.make_draft("## 设置\n\n甲稿"), review),
+            GameResearchWorker(self.manuals, lambda _: self.make_draft("## 设置\n\n乙稿"), review),
+        ]
+        for worker in workers:
+            self.addCleanup(worker.close)
+        outcomes = []
+        for future in [worker.submit(self.request) for worker in workers]:
+            try:
+                outcomes.append(future.result(timeout=3))
+            except FileExistsError:
+                outcomes.append(None)
+        path = self.local / "quiet-game.md"
+        self.assertCountEqual(outcomes, [path, None])
+        self.assertEqual(list(self.local.iterdir()), [path])
+        self.assertIn(self.manuals.read("quiet-game", "sandbox", "设置")["body"], ("甲稿", "乙稿"))
+
+    def test_background_research_does_not_replace_existing_bundled_guide(self):
+        games = self.bundled / "games"
+        games.mkdir()
+        guide = games / "quiet-game.md"
+        guide.write_text("# 已有内容", encoding="utf-8")
+        worker = GameResearchWorker(self.manuals, lambda _: self.fail("Research should not start"),
+                                    lambda *_: True)
+        self.addCleanup(worker.close)
+        self.assertIsNone(route_game_question(self.manuals, worker, "设置在哪？",
+                                              lambda *_: self.request)["research"])
+        with self.assertRaises(FileExistsError):
+            worker.submit(self.request).result(timeout=3)
+        self.assertFalse(self.local.exists())
+
     def test_scope_validation(self):
         with self.assertRaises(ValueError):
             self.manuals.index("../escape", "sandbox")
@@ -120,8 +218,6 @@ class GameManualTest(unittest.TestCase):
             self.manuals.publish(mismatch, self.make_draft("## 设置\n\n旧版"))
 
     def test_question_routes_unknown_game_and_queues_research(self):
-        from src.game_manuals import route_game_question
-
         class Worker:
             def submit(self, request):
                 return request.game_id
