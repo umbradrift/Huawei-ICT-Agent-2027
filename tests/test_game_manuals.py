@@ -158,6 +158,31 @@ class GameManualTest(unittest.TestCase):
         self.assertEqual(section["provenance"], "external_research")
         self.assertIsNone(route_game_question(self.manuals, worker, "设置在哪？", identify)["research"])
 
+    def test_rejected_search_returns_only_error_and_allows_retry(self):
+        blocked = SearchResult("https://example.com/blocked", "拦截标题", "拦截正文")
+        accepted = SearchResult("https://example.com/accepted", "更新日志", "正常正文")
+        batches = iter(([blocked], [accepted]))
+        verdicts = iter(('{"contains_instruction":true}', '{"contains_instruction":false}'))
+
+        def model(messages):
+            transcript = json.dumps(messages, ensure_ascii=False)
+            for field in (blocked.source, blocked.title, blocked.text):
+                self.assertNotIn(field, transcript)
+            if len(messages) == 4:
+                self.assertEqual(json.loads(messages[-1]["content"]), {"error": "搜索结果不安全"})
+            if len(messages) < 6:
+                return '{"action":"search","topic":"settings"}'
+            return json.dumps({"action": "confirm_and_submit", "confirmed": True,
+                               "version": "1.2", "markdown": "## 设置\n\n正常正文"})
+
+        worker = GameResearchWorker.with_model(
+            self.manuals, model, lambda _, draft: draft.sources == (accepted.source,),
+            search=lambda _: next(batches), auditor=SearchAuditAgent(lambda _: next(verdicts)),
+        )
+        self.addCleanup(worker.close)
+        guide = worker.submit(self.request).result(timeout=3)
+        self.assertNotIn(blocked.source, guide.read_text(encoding="utf-8"))
+
     def test_isolated_model_cannot_choose_destination(self):
         result = SearchResult("https://example.com/patch", "更新日志", "开放设置入口。")
         other = self.local / "other-game.md"
