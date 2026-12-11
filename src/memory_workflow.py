@@ -134,7 +134,7 @@ def read_screenshot_evidence(path, memory_id):
         return ScreenshotEvidence(*saved) if saved else None
 
 
-def run_turn(prefix, store, model):
+def run_turn(prefix, store, model, *, on_memory=None):
     """Run a turn. model(stage, prefix, payload) must return a structured mapping.
 
     Each invocation starts from the supplied messages. Append the payload as
@@ -193,5 +193,9 @@ def run_turn(prefix, store, model):
             "detail": detail,
             "instruction": "只根据详述生成带字段的精简标题，填写 title。优先保留事情、对象、日期、版本、状态、编号等。已有足够信息时提取约 5–10 个短要素，缺失项略过。",
         })["title"]
-        store.save(Memory(uuid4().hex, title, detail))
+        memory = Memory(uuid4().hex, title, detail)
+        if on_memory is None:
+            store.save(memory)
+        else:
+            on_memory(memory)
     return answer

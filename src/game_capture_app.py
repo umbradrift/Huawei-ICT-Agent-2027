@@ -13,6 +13,10 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
+from .game_chat_panel import GameChatPanel
+from .game_conversation import GameCatalog
+from .game_manuals import GameManuals
+from .memory_workflow import ScreenshotEvidence
 from .screenshot_panel import ScreenshotPanel, export_capture
 from .windows_game_capture import Windows, grab
 
@@ -50,6 +54,9 @@ class CaptureApp:
         self.stopping = Event()
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.window = None
+        self.identity = None
+        self.bound_identity = None
+        self.capture_group = None
         self.game_id = None
         self.approved = None
         self.busy = False
@@ -65,6 +72,10 @@ class CaptureApp:
         ttk.Label(body, textvariable=self.target).pack(anchor="w", pady=(6, 0))
         self.status = tk.StringVar()
         self.screenshot_panel = ScreenshotPanel(root, library, self.status)
+        bundled = Path(__file__).resolve().parents[1] / "docs" / "game-knowledge"
+        self.catalog = GameCatalog(bundled)
+        self.chat = GameChatPanel(root, self.catalog, GameManuals(bundled, library.path.parent / "game-manuals"),
+                                  self.screenshot_panel, self.select_game)
         ttk.Label(body, textvariable=self.status, wraplength=495).pack(anchor="w", pady=(2, 8))
 
         toolbar = ttk.Frame(body)
@@ -88,6 +99,7 @@ class CaptureApp:
         ttk.Button(actions, text="复制截图 ID", command=self.copy_id).pack(side="left")
         vision_actions = ttk.Frame(body)
         vision_actions.pack(anchor="e", pady=(8, 0))
+        ttk.Button(vision_actions, text="游戏对话", command=self.open_chat).pack(side="left", padx=(0, 5))
         ttk.Button(vision_actions, text="问这张图", command=self.ask_about_image).pack(side="left")
         ttk.Button(vision_actions, text="记住截图",
                    command=lambda: self.ask_about_image(remember=True)).pack(side="left", padx=5)
@@ -99,6 +111,7 @@ class CaptureApp:
         self.overlay.overrideredirect(True)
         buttons = ttk.Frame(self.overlay, padding=4)
         buttons.pack()
+        ttk.Button(buttons, text="聊天", command=self.open_chat).pack(side="left", padx=2)
         ttk.Button(buttons, text="截图", command=self.capture).pack(side="left", padx=2)
         ttk.Button(buttons, text="图库", command=self.show_gallery).pack(side="left", padx=2)
         self.overlay.update_idletasks()
@@ -183,12 +196,41 @@ class CaptureApp:
             self.status.set("请在目标游戏的窗口保持前台，再按绑定快捷键。")
             return
         self.window = window
-        self.game_id = Path(window.executable).stem.casefold()
+        identity = self.catalog.identify(window.executable, self.windows.process_path(window))
+        self.bound_identity = identity
+        self.capture_group = identity.game_id if identity else Path(window.executable).stem.casefold()
+        self.set_chat_game(identity)
+
+    def select_game(self, identity):
+        if self.busy:
+            self.status.set("截图进行中，请结束后切换游戏。")
+            return
+        window = self.window
+        if window and not self.bound_identity and identity and messagebox.askyesno(
+            "关联当前窗口",
+            f"把未识别的 {self.window.executable} 标记为「{identity.name}」？选择否时仅切换对话。",
+            parent=self.chat.window or self.root,
+        ) and self.window == window and not self.busy:
+            self.bound_identity = identity
+            self.capture_group = identity.game_id
+        self.set_chat_game(identity)
+
+    def set_chat_game(self, identity):
+        self.identity = identity
+        self.game_id = identity.game_id if identity else (self.capture_group if not self.bound_identity else None)
+        self.game_id = self.game_id or "未分类"
         self.session.cancel_fallback()
         self.approved = None
-        self.target.set(f"已绑定 {window.executable}（PID {window.pid}）")
-        self.status.set("可以按截图快捷键。")
+        name = self.bound_identity.name if self.bound_identity else "未识别游戏"
+        process = f" · {self.window.executable}（PID {self.window.pid}）" if self.window else " · 尚未绑定窗口"
+        self.target.set(name + process)
+        self.status.set("可以按截图快捷键。" if self.window else "可先文字对话，进入游戏后再绑定窗口。")
         self.refresh_games(self.game_id)
+        self.chat.update_game(self.identity, self.game_id)
+
+    def open_chat(self, evidence=None):
+        self.chat.open(self.identity, self.game_id or "未分类", evidence)
+        self.exclude_from_capture(self.chat.window)
 
     def capture(self):
         if self.busy or not self.window:
@@ -198,11 +240,13 @@ class CaptureApp:
         self.busy = True
         self.hide_overlay()
         if approved:
+            if self.chat.window:
+                self.chat.window.withdraw()
             self.root.iconify()
             self.root.update_idletasks()
             job = self.worker.submit(self.session.capture_display, approved)
         else:
-            job = self.worker.submit(self.session.capture_window, self.game_id, self.window)
+            job = self.worker.submit(self.session.capture_window, self.capture_group, self.window)
         self.status.set("正在获取一帧画面…")
         self.root.after(60, self.finish, job)
 
@@ -213,7 +257,7 @@ class CaptureApp:
         try:
             result = job.result()
             if result.status == "saved":
-                self.refresh_games(self.game_id)
+                self.refresh_games(self.capture_group)
                 self.rows.selection_set(result.capture_id)
                 self.rows.see(result.capture_id)
                 self.status.set("截图已保存到本机图库。")
@@ -240,7 +284,8 @@ class CaptureApp:
             self.busy = False
 
     def refresh_games(self, selected=None):
-        values = sorted(set(self.library.games()) | {"未分类"} | ({self.game_id} if self.game_id else set()))
+        values = sorted(set(self.library.games()) | {"未分类"} |
+                        {group for group in (self.game_id, self.capture_group) if group})
         self.game["values"] = values
         self.game.set(selected or self.game.get() or "未分类")
         self.refresh()
@@ -279,10 +324,21 @@ class CaptureApp:
 
     def ask_about_image(self, remember=False):
         selected = self.rows.selection()
-        if selected:
-            self.screenshot_panel.start(self.game.get(), selected[0], remember)
-        else:
+        if not selected:
             self.status.set("请先在图库里选一张截图。")
+            return
+        group, capture_id = self.game.get(), selected[0]
+        if remember:
+            self.screenshot_panel.start_memory(group, capture_id)
+            return
+        game = self.catalog.identify(group)
+        if group != (self.game_id or "未分类") and (game is None or game != self.identity):
+            if self.window is None and game:
+                self.set_chat_game(game)
+            else:
+                self.status.set("截图属于另一个图库。请先从「游戏对话」切换当前游戏。")
+                return
+        self.open_chat(ScreenshotEvidence(group, capture_id))
 
     def export_image(self):
         selected = self.rows.selection()

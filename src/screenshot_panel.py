@@ -34,22 +34,20 @@ class ScreenshotPanel:
     def close(self):
         self.worker.shutdown(wait=False, cancel_futures=True)
 
-    def start(self, game_id, capture_id, remember=False):
+    def start_memory(self, game_id, capture_id):
         if self.busy:
             return
         try:
             endpoint = Endpoint.configured("ICT_VISION")
-            if remember:
-                embedding = Endpoint.configured("ICT_EMBEDDING")
+            embedding = Endpoint.configured("ICT_EMBEDDING")
             source = self.library.source(game_id, capture_id)
             if source is None:
                 raise ValueError("找不到选中的截图。")
         except (ValueError, OSError) as error:
             self.status.set(str(error))
             return
-        label = "补充要记住的事（可留空）" if remember else "你想了解这张图的什么？"
-        note = simpledialog.askstring("截图记忆" if remember else "问这张图", label, parent=self.root)
-        if note is None or (not remember and not note.strip()):
+        note = simpledialog.askstring("截图记忆", "补充要记住的事（可留空）", parent=self.root)
+        if note is None:
             return
         warning = "这张图来自整台显示器，可能包含通知或覆盖层。\n\n" if source == "display" else ""
         if not messagebox.askyesno(
@@ -59,36 +57,36 @@ class ScreenshotPanel:
         ):
             return
         assistant = ScreenshotAssistant(self.library, endpoint.vision)
-        if remember:
-            self.submit(lambda: assistant.draft(game_id, capture_id, note),
-                        lambda draft: self.review(assistant, draft, embedding))
-        else:
-            self.submit(lambda: assistant.ask(game_id, capture_id, note),
-                        lambda answer: self.show_text("截图回答", answer))
-
-    def review(self, assistant, draft, embedding):
-        def save():
+        def review(draft):
             def write():
                 store = configured_memory(self.memory_path, embedding)
                 return assistant.save(draft, store)
 
+            self.review_memory(draft.title, draft.detail, embedding, write)
+
+        self.submit(lambda: assistant.draft(game_id, capture_id, note), review)
+
+    def review_memory(self, title, detail, embedding, write, *, parent=None):
+        def save():
             if not self.busy:
                 dialog.destroy()
                 self.submit(write, lambda memory_id: self.show_text(
-                    "记忆已保存", f"记忆 ID：{memory_id}\n截图 ID：{draft.evidence.capture_id}",
+                    "记忆已保存", f"记忆 ID：{memory_id}", parent=parent,
                 ))
 
         dialog = self.show_text(
-            "审阅截图记忆",
-            f"{draft.title}\n\n{draft.detail}\n\n"
+            "审阅记忆",
+            f"{title}\n\n{detail}\n\n"
             f"确认后会把标题和详述发送到 {embedding.base} 生成向量，并保存在本机记忆库。",
+            parent=parent,
         )
         ttk.Button(dialog, text="确认写入记忆", command=save).pack(anchor="e", padx=10, pady=(0, 8))
 
-    def show_text(self, title, text):
-        dialog = tk.Toplevel(self.root)
+    def show_text(self, title, text, *, parent=None):
+        owner = parent or self.root
+        dialog = tk.Toplevel(owner)
         dialog.title(title)
-        dialog.transient(self.root)
+        dialog.transient(owner)
         content = tk.Text(dialog, width=65, height=17, wrap="word", padx=8, pady=8)
         content.pack(fill="both", expand=True, padx=8, pady=8)
         content.insert("1.0", text)

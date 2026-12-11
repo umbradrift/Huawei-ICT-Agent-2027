@@ -40,6 +40,16 @@ class Windows:
     def foreground(self):
         return self.user.GetForegroundWindow()
 
+    @staticmethod
+    def process_path(target):
+        import psutil
+
+        try:
+            process = psutil.Process(target.pid)
+            return process.exe() if process.create_time() == target.started else ""
+        except psutil.Error:
+            return ""
+
     def bind(self, hwnd):
         import psutil
 
