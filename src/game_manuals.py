@@ -101,7 +101,9 @@ class GameManuals:
         game = _slug(game_id)
         genre = _slug(genre_id)
         references = self.bundled / "reference" / game
+        updates = self.local / "updates" / game
         paths = [
+            *((path, f"update:{path.stem}") for path in sorted(updates.glob("*.md"), reverse=True)[:4]),
             (self.local / f"{game}.md", "local"),
             (self.bundled / "games" / f"{game}.md", "bundled"),
             *((path, f"reference:{path.stem}")
@@ -142,6 +144,50 @@ class GameManuals:
         return any(path.exists() or path.is_symlink() for path in (
             self.local / f"{game}.md", self.bundled / "games" / f"{game}.md",
         ))
+
+    def research_sources(self, game_id):
+        """Return source links attached by the isolated manual publisher."""
+        path = self.local / f"{_slug(game_id)}.md"
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return ()
+        if not text.startswith(_RESEARCH_PROVENANCE):
+            return ()
+        footer = text.rpartition("\n## 资料来源\n")[2]
+        if footer == text:
+            return ()
+        return tuple(dict.fromkeys(re.findall(r"(?m)^- <(https://[^\s<>]+)>$", footer)))[:6]
+
+    def save_public_update(self, game_id, topic, checked, records):
+        game = _slug(game_id)
+        topic = _slug(topic)
+        lines = []
+        for record in records:
+            url = record["url"]
+            parsed = urlsplit(url)
+            if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+                    or any(char in url for char in "\r\n<>")):
+                raise ValueError("联网资料必须附公开 HTTPS 来源。")
+            title = " ".join(record["title"].split())[:200]
+            text = " ".join(record["excerpt"].split())[:1200]
+            if text:
+                lines.append(f"- {title} · <{url}>\n  {text}")
+        if not lines:
+            return
+        date_label = checked.date().isoformat()
+        body = "\n".join(lines)
+        digest = sha256(body.encode()).hexdigest()[:16]
+        name = f"{date_label}-{topic}-{digest}"
+        path = self.local / "updates" / game / f"{name}.md"
+        try:
+            _atomic_text(path, _RESEARCH_PROVENANCE
+                         + f"# 公开资料快照\n\n查阅时间 {checked.isoformat()}。"
+                         "查阅时间和原文发布日期分别判断。\n\n"
+                         + f"## 联网资料 {date_label} · {topic} · {digest[:5]}\n\n{body}\n",
+                         create_only=True)
+        except FileExistsError:
+            pass
 
     def _render_draft(self, request, draft):
         game = _slug(request.game_id)

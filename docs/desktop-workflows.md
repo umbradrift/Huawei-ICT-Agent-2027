@@ -10,6 +10,8 @@
 | 文件助手 | 选授权目录，输入要找或整理的自然语言要求。可启用长期记忆。定位和打开先核验候选，整理先在三视图草稿检查，点击确认才移动文件。 | 文本模型。启用长期记忆时另需向量端点。测试整理请先选临时目录。 |
 | 内存整理 | 在对话里输入「把内存清理改成全量」或打开参数工具。确认后只写配置。打开只读恢复手册，把参数切回普通模式，再用「一键内存整理」启动。 | 官方 Mem Reduct 3.5.2 x64 的 `memreduct.exe` 放到 `scripts`。管理员提示和实际清理由工具处理。 |
 
+[游戏资讯与计算器来源手册](game-knowledge/source-handbook.md) 已接入游戏对话。公开信息联查使用既有搜索及浏览器配置。
+
 ## 冷门游戏的外部服务配置
 
 - `ICT_BRAVE_SEARCH_KEY` 指向 Brave Search 的订阅凭据。[Brave Web Search](https://api-dashboard.search.brave.com/documentation/services/web-search)

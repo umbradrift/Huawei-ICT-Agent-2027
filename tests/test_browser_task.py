@@ -103,11 +103,12 @@ class BrowserTaskTests(unittest.TestCase):
         html = """<!DOCTYPE html><meta charset=utf-8><title>Dynamic fixture</title>
         <label>筛选<select id="filter">
         <option>所有数据</option><option>显卡</option></select></label>
+        <label>数量<input id="amount" type="number"></label>
         <button id="next">下一页</button><p id="result">尚未翻页</p><div id="status"></div>
         <script>
           document.querySelector('#next').onclick = () => {
             const value = document.querySelector('#filter').value;
-            document.querySelector('#result').textContent = value + ' 第二页结果：37';
+            document.querySelector('#result').textContent = value + ' 第二页结果：' + document.querySelector('#amount').value;
             fetch('/write', {method: 'POST'}).then(
               () => document.querySelector('#status').textContent = '写请求未拦截',
               () => document.querySelector('#status').textContent = '写请求已阻止');
@@ -124,6 +125,9 @@ class BrowserTaskTests(unittest.TestCase):
                     control = next(item for item in view["controls"] if "select" in item["actions"])
                     return {"action": "select", "option": "显卡", "id": control["id"]}
                 if len(payload["events"]) == 1:
+                    control = next(item for item in view["controls"] if item["label"] == "数量")
+                    return {"action": "fill", "text": "37", "id": control["id"]}
+                if len(payload["events"]) == 2:
                     control = next(item for item in view["controls"] if item["label"] == "下一页")
                     return {"action": "click", "id": control["id"]}
                 self.assertIn("显卡 第二页结果：37", view["text"])
@@ -132,4 +136,4 @@ class BrowserTaskTests(unittest.TestCase):
             result = run_browser_task(browser, self.scope, "筛到显卡后查看下一页", decide, self.auditor)
             browser.page.get_by_text("写请求已阻止", exact=True).wait_for(timeout=5000)
         self.assertIn("37", result.answer)
-        self.assertEqual(result.steps, 2)
+        self.assertEqual(result.steps, 3)

@@ -6,6 +6,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 _CONTROLS = ('a[href],button,[role="button"],[role="link"],select,'
              'input:not([type]),input[type="search"],input[type="text"],'
+             'input[type="number"],textarea,'
              'input[type="button"],input[type="submit"],input[type="checkbox"],input[type="radio"]')
 
 _DESCRIBE = """element => {
@@ -17,7 +18,7 @@ _DESCRIBE = """element => {
      element.getAttribute("name") || tag;
   return { label: label.trim().slice(0, 100),
     actions: tag === "select" ? ["select"] :
-      tag === "input" && (type === "text" || type === "search") ? ["fill"] : ["click"],
+      (tag === "textarea" || (tag === "input" && ["text", "search", "number"].includes(type))) ? ["fill"] : ["click"],
     options: tag === "select" ?
       [...element.options].filter(option => !option.disabled && !option.parentElement?.disabled && option.label.length <= 80)
         .slice(0, 8).map(option => option.label) : [],
@@ -47,6 +48,18 @@ class PlaywrightBrowser:
         self._clear()
         self.snapshot_number += 1
         text = self.page.locator("body").inner_text(timeout=4000)
+        if not text.strip() and self.snapshot_number == 1:
+            from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+            try:
+                self.page.wait_for_function(
+                    "() => Boolean(document.body?.innerText.trim() || "
+                    "document.querySelector('button,input,select,textarea'))",
+                    timeout=8000,
+                )
+            except PlaywrightTimeout:
+                pass
+            text = self.page.locator("body").inner_text(timeout=4000)
         portion = text[offset:offset + 3800]
         view = {"url": self.page.url, "title": self.page.title()[:160], "text": portion,
                 "has_more": offset + len(portion) < len(text), "controls": []}

@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from .game_manuals import read_graphics_manual
+from .game_online import TOPICS
 from .memory_selection import Memory
 from .memory_workflow import ScreenshotEvidence, run_turn
 from .screenshot_assistant import visual_attachment
@@ -83,11 +84,13 @@ class GameReply:
 
 
 class GameConversation:
-    def __init__(self, catalog, manuals, library, model):
+    def __init__(self, catalog, manuals, library, model, *, sources=None, online=None):
         self.catalog = catalog
         self.manuals = manuals
         self.library = library
         self.model = model
+        self.sources = sources
+        self.online = online
 
     def attachment_source(self, game, group, evidence):
         if evidence is None:
@@ -130,9 +133,13 @@ class GameConversation:
                     headings.add(heading)
         selected_sections, graphics_sections, drafted = [], [], []
         suggested_game = None
+        online_result = None
+        source_options = self.online.options(game.game_id) if self.online and game else []
+        source_links = ([{"name": item.name, "url": item.url, "mode": item.mode, "purpose": item.purpose}
+                         for item in self.sources.entries(game.game_id, self.manuals)] if self.sources and game else [])
 
         def call(stage, messages, payload):
-            nonlocal suggested_game
+            nonlocal suggested_game, online_result
             data = {**payload, "game": scope}
             if stage == "query":
                 data.update({
@@ -148,7 +155,19 @@ class GameConversation:
                 if game is None:
                     data["instruction"] += "用户本轮明确给出你能识别的公开游戏名时，可填 suggested_game。禁止猜测或填个人信息。"
                     data["output"]["suggested_game"] = "string or null"
+                if source_options:
+                    data["public_sources"] = source_options
+                    data["online_topics"] = TOPICS
+                    data["instruction"] += (
+                        "本轮确实需核对最新公开信息或操作计算器时，按手册选择 1–2 个可用来源编号。"
+                        "只查事实、资讯和文章走 search。要运行用户指定的计算或交互数据工具选 browser。"
+                        "parameters 只提取当前用户问题里明确写出的公开游戏配置。不需要就填 null。"
+                    )
+                    data["output"]["online"] = {"topic": "枚举", "source_ids": ["编号"],
+                                                "parameters": {"角色": "明确给出的值"}}
                 plan = self.model(stage, messages, data, None)
+                if source_options and plan.get("online") is not None:
+                    online_result = self.online.lookup(game, plan["online"], question, save_updates=True)
                 name = plan.get("suggested_game")
                 if game is None and isinstance(name, str) and 1 <= len(name.strip()) <= 100:
                     if name.strip().casefold() in question.casefold():
@@ -167,7 +186,14 @@ class GameConversation:
 
             if stage == "answer":
                 data.update({"manual_sections": selected_sections, "graphics_sections": graphics_sections,
-                             "screenshot": image_info, "draft_allowed": store is not None})
+                             "screenshot": image_info, "draft_allowed": store is not None,
+                             "source_directory": source_links, "online_evidence": online_result})
+                if source_links:
+                    data["online_rules"] = (
+                        "带最新、当前、今日等说法需要在线来源证据。区分网页发布日期、活动时间及本次查阅时间。"
+                        "目录入口只是推荐；打不开、审核拒绝或暂无可靠结果时说明。"
+                        "计算结果引用实际页面摘录及用户已确认输入。仅有浏览器自由总结或默认示例时不报个人 DPS。"
+                    )
             if stage in ("summarize", "title") and image_info:
                 data["screenshot"] = image_info
             reply = self.model(stage, messages, data, attachment if stage == "answer" else None)
@@ -181,6 +207,12 @@ class GameConversation:
             if game.name.casefold() not in memory.title.casefold():
                 memory = Memory(memory.id, f"{game.name} · {memory.title}", memory.detail)
         labels = tuple(section["title"] for section in selected_sections + graphics_sections)
+        if online_result:
+            observed = [item["url"] for item in online_result["records"] if item.get("method") == "search"]
+            for item in online_result["records"]:
+                if item.get("method") == "browser":
+                    observed.extend(excerpt["url"] for excerpt in item["excerpts"])
+            labels += tuple(dict.fromkeys(observed))
         return GameReply(answer, labels, memory, evidence if memory else None, suggested_game)
 
     @staticmethod

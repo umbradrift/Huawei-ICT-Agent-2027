@@ -24,6 +24,16 @@ _BROWSER_INSTRUCTION = (
 )
 
 
+def browser_auditor(endpoint):
+    if os.environ.get("ICT_BROWSER_AUDIT_BASE_URL"):
+        review = Endpoint.configured("ICT_BROWSER_AUDIT")
+    elif os.environ.get("ICT_SEARCH_AUDIT_BASE_URL"):
+        review = Endpoint.configured("ICT_SEARCH_AUDIT")
+    else:
+        review = endpoint
+    return review
+
+
 def open_browser_task(owner, services):
     if services.busy:
         return
@@ -37,12 +47,7 @@ def open_browser_task(owner, services):
     try:
         scope = BrowserScope(data["url"], tuple(line.strip() for line in data["extra"].splitlines() if line.strip()))
         endpoint = chat_endpoint()
-        if os.environ.get("ICT_BROWSER_AUDIT_BASE_URL"):
-            review = Endpoint.configured("ICT_BROWSER_AUDIT")
-        elif os.environ.get("ICT_SEARCH_AUDIT_BASE_URL"):
-            review = Endpoint.configured("ICT_SEARCH_AUDIT")
-        else:
-            review = endpoint
+        review = browser_auditor(endpoint)
     except ValueError as error:
         services.status.set(str(error))
         return

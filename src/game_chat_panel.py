@@ -3,7 +3,10 @@ import os
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from .browser_panel import browser_auditor
 from .game_conversation import GameConversation, endpoint_model
+from .game_online import GameSourceCatalog
+from .game_online_service import configured_online
 from .screenshot_assistant import Endpoint, configured_memory
 
 
@@ -13,6 +16,7 @@ class GameChatPanel:
         self.owner = owner
         self.catalog = catalog
         self.manuals = manuals
+        self.source_catalog = GameSourceCatalog(manuals.bundled / "source-handbook.md")
         self.screenshots = screenshots
         self.select_game = select_game
         self.tools = tools
@@ -65,7 +69,9 @@ class GameChatPanel:
         controls = ttk.Frame(body)
         controls.pack(fill="x")
         self.use_memory = tk.BooleanVar(value=False)
+        self.use_online = tk.BooleanVar(value=True)
         ttk.Checkbutton(controls, text="本轮使用长期记忆", variable=self.use_memory).pack(side="left")
+        ttk.Checkbutton(controls, text="允许按需查公开资料", variable=self.use_online).pack(side="left", padx=8)
         ttk.Button(controls, text="发送", command=self.send).pack(side="right")
         self.status = ttk.Label(body, textvariable=self.screenshots.status, wraplength=545)
         self.status.pack(anchor="w", pady=(5, 0))
@@ -124,8 +130,15 @@ class GameChatPanel:
             scope = "ICT_VISION" if evidence or not os.environ.get("ICT_CHAT_BASE_URL") else "ICT_CHAT"
             endpoint = Endpoint.configured(scope)
             embedding = Endpoint.configured("ICT_EMBEDDING") if self.use_memory.get() else None
+            review = None
+            if self.use_online.get() and game and self.source_catalog.entries(game.game_id, self.manuals):
+                try:
+                    review = browser_auditor(endpoint)
+                except ValueError:
+                    pass
+            online = configured_online(self.source_catalog, self.manuals, endpoint, review) if review else None
             assistant = GameConversation(self.catalog, self.manuals, self.screenshots.library,
-                                         endpoint_model(endpoint))
+                                         endpoint_model(endpoint), sources=self.source_catalog, online=online)
             source = assistant.attachment_source(game, group, evidence)
         except (ValueError, OSError) as error:
             self.screenshots.status.set(str(error))
@@ -140,6 +153,9 @@ class GameChatPanel:
             notice += "整屏截图可能含通知或其他覆盖层。"
         if embedding:
             notice += f"\n向 {embedding.base} 发送文本检索词，允许模型读取本轮相关个人记忆。"
+        if online:
+            notice += ("\n如需查最新公开信息，可查询该游戏的推荐站点，审核通过的资讯摘要可加入本机手册。"
+                       f"网页资料审核端点为 {review.base}。如需计算，只传本轮明文写出的公开构筑字段。")
         if not messagebox.askyesno("确认发送本轮对话", notice, parent=self.window):
             return
         self.research(game)

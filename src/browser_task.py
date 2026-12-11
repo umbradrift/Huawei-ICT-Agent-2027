@@ -55,9 +55,10 @@ class BrowserTaskResult:
     answer: str
     pages: tuple[str, ...]
     steps: int
+    excerpts: tuple[dict, ...] = ()
 
 
-def run_browser_task(browser, scope, question, decide, auditor, *, max_steps=12):
+def run_browser_task(browser, scope, question, decide, auditor, *, max_steps=12, allowed_inputs=None):
     """Execute model decisions against IDs from the current audited view."""
     if not isinstance(question, str) or not 1 <= len(question.strip()) <= 3000:
         raise ValueError("请填写 1 至 3000 字的网页任务。")
@@ -88,7 +89,7 @@ def run_browser_task(browser, scope, question, decide, auditor, *, max_steps=12)
             text = action["text"]
             if not isinstance(text, str) or not 1 <= len(text.strip()) <= 8000:
                 raise ValueError("网页任务答复为空或过长。")
-            return BrowserTaskResult(text.strip(), tuple(visited), step)
+            return BrowserTaskResult(text.strip(), tuple(visited), step, tuple(facts))
         if step == max_steps:
             break
         controls = {item["id"]: item for item in view["controls"]}
@@ -99,7 +100,8 @@ def run_browser_task(browser, scope, question, decide, auditor, *, max_steps=12)
             browser.click(action["id"])
         elif (name == "fill" and action.keys() == {"action", "id", "text"} and control
               and "fill" in control["actions"] and isinstance(action["text"], str)
-              and len(action["text"]) <= 160 and all(ord(char) >= 32 for char in action["text"])):
+              and len(action["text"]) <= 160 and all(ord(char) >= 32 for char in action["text"])
+              and (allowed_inputs is None or action["text"] in allowed_inputs)):
             browser.fill(action["id"], action["text"])
         elif (name == "select" and action.keys() == {"action", "id", "option"} and control
               and "select" in control["actions"] and action["option"] in control.get("options", ())):
