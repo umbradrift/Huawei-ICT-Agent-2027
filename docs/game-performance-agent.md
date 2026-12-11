@@ -1,5 +1,7 @@
 # 一键排查游戏性能问题
 
+完整产品设计见 [游戏性能助手的逐轮调试流程](game-performance-tuning-loop.md)，包括设置收集、手动调整与持久日志。
+
 桌面宿主从用户选中的游戏窗口取得 PID，询问重现卡顿的游戏路线和目标 FPS，再调用 `src.game_performance.diagnose(pid, fps, scene, executable, seconds=30)`。允许用户在游戏过程中继续操作。采集期间留在同一场景。默认抓取 30 秒，可选 10–180 秒。
 
 Windows 依赖见 requirements-desktop.txt。下载 [PresentMon 2.6.1 x64 控制台程序](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1)，宿主传入其路径。入口会校验官方发布文件的 SHA-256。独立运行示例：
