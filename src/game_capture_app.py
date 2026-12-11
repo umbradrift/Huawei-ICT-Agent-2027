@@ -1,0 +1,323 @@
+"""Windows desktop entry point for user-triggered game screenshots."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import ctypes as ct
+from ctypes import wintypes as wt
+from io import BytesIO
+import os
+from pathlib import Path
+from queue import Empty, SimpleQueue
+import sys
+from threading import Event, Thread
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
+from .windows_game_capture import Windows, grab
+
+
+def _hotkeys(windows, events, stopping, capture_key):
+    user = windows.user
+    user.RegisterHotKey.argtypes = [wt.HWND, ct.c_int, wt.UINT, wt.UINT]
+    user.UnregisterHotKey.argtypes = [wt.HWND, ct.c_int]
+    user.PeekMessageW.argtypes = [ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT]
+    registered = []
+    for identifier, key in [(1, 0x7A), (2, 0x6F + capture_key)]:
+        if user.RegisterHotKey(None, identifier, 0x4003, key):  # Ctrl+Alt, no repeat
+            registered.append(identifier)
+        else:
+            events.put(("conflict", key - 0x6F))
+    try:
+        message = wt.MSG()
+        while not stopping.is_set():
+            while user.PeekMessageW(ct.byref(message), None, 0x0312, 0x0312, 1):
+                events.put(("bind" if message.wParam == 1 else "capture", windows.foreground()))
+            stopping.wait(0.03)
+    finally:
+        for identifier in registered:
+            user.UnregisterHotKey(None, identifier)
+
+
+class CaptureApp:
+    def __init__(self, root, library, capture_key):
+        self.root = root
+        self.library = library
+        self.windows = Windows()
+        self.session = CaptureSession(library, self.windows.inspect, grab)
+        self.key = f"Ctrl+Alt+F{capture_key}"
+        self.events = SimpleQueue()
+        self.stopping = Event()
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.window = None
+        self.game_id = None
+        self.approved = None
+        self.busy = False
+        self.overlay_visible = False
+
+        root.title("游戏截图助手")
+        root.minsize(530, 470)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        body = ttk.Frame(root, padding=14)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=f"回到游戏，按 Ctrl+Alt+F11 绑定，按 {self.key} 截图。").pack(anchor="w")
+        self.target = tk.StringVar(value="尚未绑定游戏")
+        ttk.Label(body, textvariable=self.target).pack(anchor="w", pady=(6, 0))
+        self.status = tk.StringVar()
+        ttk.Label(body, textvariable=self.status, wraplength=495).pack(anchor="w", pady=(2, 8))
+
+        toolbar = ttk.Frame(body)
+        toolbar.pack(fill="x")
+        ttk.Label(toolbar, text="图库").pack(side="left")
+        self.game = ttk.Combobox(toolbar, state="readonly", width=20)
+        self.game.pack(side="left", padx=6)
+        self.game.bind("<<ComboboxSelected>>", lambda _: self.refresh())
+        ttk.Button(toolbar, text="导入截图", command=self.import_image).pack(side="right")
+        self.rows = ttk.Treeview(body, columns=("time", "source", "size"), show="headings", height=5)
+        for key, title, width in [("time", "时间", 195), ("source", "来源", 105), ("size", "分辨率", 105)]:
+            self.rows.heading(key, text=title)
+            self.rows.column(key, width=width)
+        self.rows.pack(fill="x", pady=8)
+        self.rows.bind("<<TreeviewSelect>>", self.preview)
+        self.thumbnail = ttk.Label(body, anchor="center")
+        self.thumbnail.pack(fill="both", expand=True)
+        actions = ttk.Frame(body)
+        actions.pack(anchor="e")
+        ttk.Button(actions, text="导出原图", command=self.export_image).pack(side="left", padx=5)
+        ttk.Button(actions, text="复制截图 ID", command=self.copy_id).pack(side="left")
+
+        self.overlay = tk.Toplevel(root)
+        self.overlay.withdraw()
+        self.overlay.overrideredirect(True)
+        buttons = ttk.Frame(self.overlay, padding=4)
+        buttons.pack()
+        ttk.Button(buttons, text="截图", command=self.capture).pack(side="left", padx=2)
+        ttk.Button(buttons, text="图库", command=self.show_gallery).pack(side="left", padx=2)
+        self.overlay.update_idletasks()
+        self.exclude_from_capture(self.root)
+        self.refresh_games()
+        Thread(target=_hotkeys, args=(self.windows, self.events, self.stopping, capture_key),
+               daemon=True).start()
+        root.after(40, self.poll_events)
+        root.after(250, self.update_overlay)
+
+    def exclude_from_capture(self, window):
+        user = self.windows.user
+        user.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+        user.GetAncestor.restype = wt.HWND
+        user.SetWindowDisplayAffinity.argtypes = [wt.HWND, wt.DWORD]
+        hwnd = user.GetAncestor(window.winfo_id(), 2) or window.winfo_id()
+        user.SetWindowDisplayAffinity(hwnd, 0x11)
+        return hwnd
+
+    def show_gallery(self):
+        self.root.deiconify()
+        self.root.lift()
+
+    def hide_overlay(self):
+        if self.overlay_visible:
+            self.overlay.withdraw()
+            self.overlay_visible = False
+
+    def update_overlay(self):
+        state = self.windows.inspect(self.window) if self.window else None
+        if self.busy or not state or not state.foreground or not state.display:
+            self.hide_overlay()
+        else:
+            user = self.windows.user
+            user.GetWindowRect.argtypes = [wt.HWND, ct.POINTER(wt.RECT)]
+            rect = wt.RECT()
+            if user.GetWindowRect(self.window.hwnd, ct.byref(rect)):
+                self.place_overlay(rect, state.display)
+        self.root.after(250, self.update_overlay)
+
+    def place_overlay(self, rect, display):
+        user = self.windows.user
+        get_style = user.GetWindowLongPtrW
+        get_style.argtypes = [wt.HWND, ct.c_int]
+        get_style.restype = ct.c_ssize_t
+        set_style = user.SetWindowLongPtrW
+        set_style.argtypes = [wt.HWND, ct.c_int, ct.c_ssize_t]
+        set_style.restype = ct.c_ssize_t
+        user.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ct.c_int, ct.c_int, ct.c_int, ct.c_int, wt.UINT]
+        if not self.overlay_visible:
+            # Set the native style before showing. Tk must not take keyboard focus.
+            hwnd = self.exclude_from_capture(self.overlay)
+            set_style(hwnd, -20, get_style(hwnd, -20) | 0x08000080)
+            self.overlay.deiconify()
+            self.overlay_visible = True
+            hwnd = self.exclude_from_capture(self.overlay)
+            set_style(hwnd, -20, get_style(hwnd, -20) | 0x08000080)
+        else:
+            hwnd = user.GetAncestor(self.overlay.winfo_id(), 2) or self.overlay.winfo_id()
+        left, top, right, bottom = display.bounds
+        x = max(left, min(rect.right, right) - self.overlay.winfo_reqwidth() - 12)
+        y = max(top, min(rect.top + 12, bottom - self.overlay.winfo_reqheight()))
+        user.SetWindowPos(hwnd, -1, x, y, 0, 0, 0x0011)  # TOPMOST, NOSIZE | NOACTIVATE
+
+    def poll_events(self):
+        while True:
+            try:
+                event, value = self.events.get_nowait()
+            except Empty:
+                break
+            if event == "conflict":
+                self.status.set(f"Ctrl+Alt+F{value} 注册失败，可能已被其他程序占用。")
+            elif not self.busy and event == "bind":
+                self.bind(value)
+            elif not self.busy and event == "capture" and value == self.windows.foreground():
+                self.capture()
+        self.root.after(40, self.poll_events)
+
+    def bind(self, hwnd):
+        window = self.windows.bind(hwnd)
+        if not window or window.pid == os.getpid() or self.windows.foreground() != hwnd:
+            self.status.set("请在目标游戏的窗口保持前台，再按绑定快捷键。")
+            return
+        self.window = window
+        self.game_id = Path(window.executable).stem.casefold()
+        self.session.cancel_fallback()
+        self.approved = None
+        self.target.set(f"已绑定 {window.executable}（PID {window.pid}）")
+        self.status.set("可以按截图快捷键。")
+        self.refresh_games(self.game_id)
+
+    def capture(self):
+        if self.busy or not self.window:
+            return
+        approved = self.approved
+        self.approved = None
+        self.busy = True
+        self.hide_overlay()
+        if approved:
+            self.root.iconify()
+            self.root.update_idletasks()
+            job = self.worker.submit(self.session.capture_display, approved)
+        else:
+            job = self.worker.submit(self.session.capture_window, self.game_id, self.window)
+        self.status.set("正在获取一帧画面…")
+        self.root.after(60, self.finish, job)
+
+    def finish(self, job):
+        if not job.done():
+            self.root.after(60, self.finish, job)
+            return
+        try:
+            result = job.result()
+            if result.status == "saved":
+                self.refresh_games(self.game_id)
+                self.rows.selection_set(result.capture_id)
+                self.rows.see(result.capture_id)
+                self.status.set("截图已保存到本机图库。")
+            elif result.offer:
+                state = self.windows.inspect(result.offer.window)
+                if state and state.foreground and state.display == result.offer.display and messagebox.askyesno(
+                    "确认截取显示器",
+                    f"{result.detail}\n\n截取 {result.offer.display.name} 的整屏？"
+                    "画面可能包含通知和其他覆盖层。\n"
+                    f"同意后请在 30 秒内回到同一游戏，按 {self.key} 完成截图。",
+                    parent=self.root,
+                ):
+                    self.approved = self.session.approve_display(result.offer)
+                    self.status.set(f"请回到游戏，再按 {self.key}。" if self.approved
+                                    else "确认已过期，请重新截图。")
+                else:
+                    self.session.cancel_fallback()
+                    self.status.set("显示器截图已取消，未保存画面。")
+            else:
+                self.status.set(result.detail)
+        except Exception as error:
+            self.status.set(f"截图未保存：{error}")
+        finally:
+            self.busy = False
+
+    def refresh_games(self, selected=None):
+        values = sorted(set(self.library.games()) | {"未分类"} | ({self.game_id} if self.game_id else set()))
+        self.game["values"] = values
+        self.game.set(selected or self.game.get() or "未分类")
+        self.refresh()
+
+    def refresh(self):
+        self.rows.delete(*self.rows.get_children())
+        self.thumbnail.configure(image="")
+        self.thumbnail.image = None
+        labels = {"window": "游戏窗口", "display": "整台显示器", "import": "手动导入"}
+        for record in self.library.recent(self.game.get()):
+            date = record["captured_at"][:19].replace("T", " ")
+            self.rows.insert("", "end", iid=record["capture_id"],
+                             values=(date + " UTC", labels[record["source"]],
+                                     f'{record["width"]} × {record["height"]}'))
+
+    def preview(self, _event):
+        from PIL import Image, ImageTk
+
+        selected = self.rows.selection()
+        if not selected:
+            return
+        record = self.library.get(self.game.get(), selected[0])
+        if record:
+            with Image.open(BytesIO(record["image"])) as image:
+                image.thumbnail((510, 290))
+                thumbnail = ImageTk.PhotoImage(image)
+            self.thumbnail.configure(image=thumbnail)
+            self.thumbnail.image = thumbnail
+
+    def copy_id(self):
+        selected = self.rows.selection()
+        if selected:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(selected[0])
+            self.status.set("已复制截图 ID。")
+
+    def export_image(self):
+        selected = self.rows.selection()
+        if not selected:
+            return
+        record = self.library.get(self.game.get(), selected[0])
+        if record:
+            extension = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}[record["encoding"]]
+            path = filedialog.asksaveasfilename(
+                parent=self.root, defaultextension=extension, initialfile=selected[0] + extension,
+            )
+            if path:
+                try:
+                    Path(path).write_bytes(record["image"])
+                    self.status.set("已导出原图。")
+                except OSError as error:
+                    self.status.set(f"导出失败：{error}")
+
+    def import_image(self):
+        path = filedialog.askopenfilename(parent=self.root, filetypes=[("截图", "*.png *.jpg *.jpeg *.webp")])
+        if not path:
+            return
+        try:
+            with Path(path).open("rb") as file:
+                image = file.read(MAX_IMAGE_BYTES + 1)
+            capture_id = self.library.save(self.game.get(), "import", image)
+            self.refresh()
+            self.rows.selection_set(capture_id)
+            self.status.set("原图已导入当前图库。")
+        except (OSError, ValueError) as error:
+            self.status.set(f"导入失败：{error}")
+
+    def close(self):
+        self.stopping.set()
+        self.worker.shutdown(wait=False, cancel_futures=True)
+        self.root.destroy()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Windows 游戏截图与本机图库")
+    parser.add_argument("--capture-fkey", type=int, choices=[n for n in range(1, 25) if n not in (11, 12)],
+                        default=9)
+    args = parser.parse_args()
+    if sys.platform != "win32":
+        parser.exit(1, "游戏截图需要交互式 Windows 桌面会话。\n")
+    ct.windll.user32.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
+    root = tk.Tk()
+    data = Path(os.environ["LOCALAPPDATA"]) / "ICTAgent" / "game-captures.sqlite3"
+    CaptureApp(root, CaptureLibrary(data), args.capture_fkey)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,23 @@
 # Windows 游戏助手：截图、悬浮控件和游戏记忆
 
-调研日期 2026-12-10（北京时间）。这是设计与接口选型。Windows 游戏截图、独占全屏和各游戏兼容性还需真机验证。
+调研日期 2026-12-10（北京时间）。本文包含首版原型与后续接口设计。Windows 游戏截图、独占全屏和各游戏兼容性还需真机验证。
+
+## 当前原型与启动
+
+首版目标是 Windows x64 交互式桌面。进入仓库，使用 x64 Python 3.10–3.14（Windows 安装器保留 Tcl/Tk）。
+
+```powershell
+py -m pip install --only-binary=windows-capture,dxcam -r requirements-desktop.txt
+py -m src.game_capture_app
+```
+
+切到目标游戏，按 `Ctrl+Alt+F11` 绑定当前窗口。按 `Ctrl+Alt+F9` 或用小窗按钮截图。可用 `--capture-fkey 8` 改用 `Ctrl+Alt+F8`。小窗在绑定游戏处于前台时显示，独占全屏时仍优先使用快捷键。首版小窗提供截图与图库入口。
+
+窗口无新帧、超时或返回全黑帧时，只在绑定游戏仍处于前台且能确认输出的情况下询问整屏截图。用户确认后须在 30 秒内回到原窗口再按截图键。第二次按下会隐藏助手浮窗并最小化图库，按原显示器句柄与设备名找 DXGI 输出。切走游戏、换屏、授权过期或设备匹配不唯一时取消。整屏输出可能包含其他通知或覆盖层。
+
+原图与来源存入 `%LOCALAPPDATA%\ICTAgent\game-captures.sqlite3`。图库按绑定进程名分组，支持预览、导入 PNG/JPEG/WebP、导出原图及复制截图 ID。导入时使用当前图库分组。相同可执行文件名的不同发行渠道目前会落在同一分组。首版使用 SDR PNG，原生 HDR 和按游戏身份别名归并仍需后续接入。项目的多模态对话与长期记忆尚未读取此图库；图片默认留在本机。
+
+Windows 后端使用 PyPI 发布的 [windows-capture 2.0.1](https://pypi.org/project/windows-capture/2.0.1/) 和 [DXcam 0.3.0](https://pypi.org/project/dxcam/0.3.0/)。DXcam 该版本的公开 API 以适配器和输出编号选屏，原型使用固定版本的输出描述符按 HMONITOR 和设备名匹配，升级依赖后需重验双屏与混合显卡。现有测试使用模拟帧，下面的 Windows 真机用例仍待执行。
 
 ## 先做的用户流程
 
