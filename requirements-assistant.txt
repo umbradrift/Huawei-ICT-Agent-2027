@@ -2,3 +2,7 @@
 # Optional spreadsheet text extraction
 openpyxl>=3.1,<4
 defusedxml>=0.7,<1
+# Optional Windows audio session controls and two-second input meter
+pycaw==20260927 ; sys_platform == "win32"
+sounddevice==0.5.6 ; sys_platform == "win32"
+Send2Trash>=1.8.3,<3 ; sys_platform == "win32"

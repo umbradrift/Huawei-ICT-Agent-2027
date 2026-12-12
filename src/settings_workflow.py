@@ -126,7 +126,7 @@ def advise(text, ask, review):
             raise ValueError("缺少有效说明。")
         if topic == "ask" or "denial" in request:
             return Suggestion("", reason=reason)
-        if not isinstance(topic, str) or topic not in PAGES:
+        if not isinstance(topic, str) or topic not in TOPICS or topic not in PAGES:
             raise ValueError("无法识别建议，未调整设置。")
         if topic not in LABELS:
             return Suggestion(topic, reason=reason)

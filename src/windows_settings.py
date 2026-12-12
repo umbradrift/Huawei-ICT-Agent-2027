@@ -10,6 +10,8 @@ from .software_inventory import clean
 PAGES = {
     "lid": "powersleep", "sleep": "powersleep", "screen": "powersleep",
     "startup": "startupapps", "browser": "defaultapps", "quiet": "notifications",
+    "printer": "printers", "camera": "camera", "mic": "privacy-microphone",
+    "mixer": "apps-volume", "advanced_screen": "display-advanced",
     "display": "display", "sound": "sound", "bluetooth": "bluetooth",
 }
 POWER = {

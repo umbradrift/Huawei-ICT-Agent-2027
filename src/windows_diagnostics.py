@@ -44,6 +44,37 @@ Get-CimInstance -ClassName Win32_PnPEntity -Filter 'ConfigManagerErrorCode > 0' 
             code=[int]$_.ConfigManagerErrorCode}
     }
 """,
+    "recent": r"""
+$recent = [Environment]::GetFolderPath('Recent')
+if (!$recent) { throw "Recent unavailable" }
+$folder = (New-Object -ComObject Shell.Application).Namespace($recent)
+$folder.Items() | Select-Object -First 500 | ForEach-Object {
+    if ($_.IsLink) {
+        $dest = [string]$_.ExtendedProperty('System.Link.TargetParsingPath')
+        if ($dest -match '^[A-Za-z]:\\') { [pscustomobject]@{path=$dest} }
+    }
+}
+""",
+    "recycle": r"""
+$folder = (New-Object -ComObject Shell.Application).Namespace(10)
+if (!$folder) { throw "Recycle bin unavailable" }
+$folder.Items() | Select-Object -First 2000 | ForEach-Object {
+    if (!$_.IsFolder) { [pscustomobject]@{name=[string]$_.Name; path=[string]$_.Path} }
+}
+""",
+    "peripherals": r"""
+Get-CimInstance Win32_PnPEntity | Where-Object {
+    $_.Present -ne $false -and $_.PNPClass -in @('AudioEndpoint','MEDIA','Camera','Image','Bluetooth',
+        'Printer','PrintQueue','Keyboard','Mouse','HIDClass','USB')
+} | Select-Object -First 250 | ForEach-Object {
+    [pscustomobject]@{name=[string]$_.Name; kind=[string]$_.PNPClass; code=$_.ConfigManagerErrorCode}
+}
+""",
+    "printers": r"""
+Get-CimInstance Win32_Printer | Select-Object -First 50 | ForEach-Object {
+    [pscustomobject]@{name=[string]$_.Name; offline=[bool]$_.WorkOffline; default=[bool]$_.Default}
+}
+""",
     "hardware": r"""
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
