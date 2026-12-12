@@ -158,7 +158,7 @@ class TuningLog:
 _SENSOR_QUERY = (
     "Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction Stop | "
     "Where-Object { $_.SensorType -in 'Temperature','Clock','Power','Load' } | "
-    "Select-Object -First 64 Name,SensorType,Value | ConvertTo-Json -Compress"
+    "Select-Object -First 256 Name,SensorType,Value,Identifier | ConvertTo-Json -Compress"
 )
 
 

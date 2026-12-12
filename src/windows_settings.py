@@ -8,6 +8,9 @@ from uuid import UUID
 from .software_inventory import clean
 
 PAGES = {
+    "battery_usage": "batterysaver-usagedetails", "storage": "storagesense",
+    "updates": "windowsupdate", "history": "windowsupdate-history",
+    "optional": "windowsupdate-optionalupdates", "troubleshoot": "troubleshoot",
     "lid": "powersleep", "sleep": "powersleep", "screen": "powersleep",
     "startup": "startupapps", "browser": "defaultapps", "quiet": "notifications",
     "printer": "printers", "camera": "camera", "mic": "privacy-microphone",
@@ -99,17 +102,25 @@ class NativePower:
 
 
 def browsers():
+    return associations(("http", "https"))
+
+
+def associations(subjects):
+    import re
     require_windows()
     query = ct.WinDLL("Shlwapi.dll").AssocQueryStringW
     query.argtypes = [wt.DWORD, wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.LPWSTR, ct.POINTER(wt.DWORD)]
     query.restype = ct.c_long
     result = {}
-    for protocol in ("http", "https"):
+    for subject in subjects:
+        protocol = subject in ("http", "https")
+        if not protocol and not re.fullmatch(r"\.[a-z0-9]{1,16}", subject):
+            raise ValueError("请选择协议或普通扩展名。")
         buf = ct.create_unicode_buffer(1024)
         length = wt.DWORD(len(buf))
         # ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME
-        hr = query(0x1000, 4, protocol, None, buf, ct.byref(length))
-        result[protocol] = clean(buf.value) if hr == 0 and buf.value else "未能识别"
+        hr = query(0x1000 if protocol else 0, 4, subject, None, buf, ct.byref(length))
+        result[subject] = clean(buf.value) if hr == 0 and buf.value else "未能识别"
     return result
 
 

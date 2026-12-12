@@ -6,9 +6,11 @@ import shutil
 import subprocess
 
 from .performance_tuning import read_hardware_sensors
+from .system_tools.queries import QUERIES
 
 # Never interpolate chat text, package names, network destinations or paths.
 SCRIPTS = {
+    **QUERIES,
     "crash": r"""
 try {
     $events = Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error';
