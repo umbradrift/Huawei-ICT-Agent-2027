@@ -34,12 +34,12 @@ def browser_auditor(endpoint):
     return review
 
 
-def open_browser_task(owner, services):
+def open_browser_task(owner, services, goal=""):
     if services.busy:
         return
     data = Form(owner, "网页操作", [
         ("url", "要打开的公开 HTTPS 页面", "", 1),
-        ("task", "要在页面上找什么？例如切换分类后查看第二页的条件。", "", 3),
+        ("task", "要在页面上找什么？例如切换分类后查看第二页的条件。", goal, 3),
         ("extra", "可选。允许网页访问的其他 HTTPS 站点，每行一个。", "", 2),
     ]).result
     if not data or not data["task"]:

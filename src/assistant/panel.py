@@ -1,0 +1,607 @@
+"""Desktop task center. Only the foreground UI can mint fresh inputs and approve a step."""
+import json
+import os
+from pathlib import Path
+from queue import SimpleQueue
+import re
+import sqlite3
+from threading import Event, Thread
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter.scrolledtext import ScrolledText
+
+from .builtin import build
+from .catalog import Context, MODES
+from .knowledge import Knowledge
+from .machine import windows, capture_once, packaged
+from .runtime import Runtime
+from .tasks import Journal, Session, STATES, TERMINAL, PROMPT, step
+from ..screenshot_assistant import Endpoint
+from ..desktop_forms import Form, chat_endpoint, structured
+from ..memory_history import frequent, linked, mark_used, suggest
+from ..windows_diagnostics import probe
+
+RESULT = {"ok": "已核对", "confirmed": "用户核对", "unconfirmed": "未确认", "failed": "失败",
+          "denied": "已拒绝", "missing": "缺少证据", "stopped": "已停止", "withdrawn": "已撤回",
+          "undo_pending": "撤回中断，需核对"}
+
+
+def requested(text):
+    return re.match(r"^(?:/agent(?:\s|$)|/tasks(?:\s|$)|(?:请|帮我)?(?:通用助手|任务中心|电脑助手)[，,：: ]*)",
+                    text.strip(), re.I)
+
+
+def select_one(owner, title, labels):
+    if not labels:
+        raise ValueError("当前没有可选项。")
+    w = tk.Toplevel(owner)
+    w.title(title)
+    w.transient(owner)
+    box = tk.Listbox(w, width=88, height=min(18, len(labels)), exportselection=False)
+    box.pack(fill="both", expand=True, padx=10, pady=10)
+    for line in labels:
+        box.insert("end", line)
+    answer = []
+    def accept(*_):
+        if box.curselection():
+            answer.append(box.curselection()[0])
+            w.destroy()
+    box.bind("<Double-1>", accept)
+    ttk.Button(w, text="选择", command=accept).pack(pady=6)
+    w.wait_visibility()
+    w.grab_set()
+    owner.wait_window(w)
+    return answer[0] if answer else None
+
+
+def confirm(owner, title, text):
+    w = tk.Toplevel(owner)
+    w.title(title)
+    w.transient(owner)
+    answer = []
+    box = ScrolledText(w, width=78, height=21, wrap="word", padx=8, pady=8)
+    box.pack(fill="both", expand=True)
+    box.insert("1.0", text)
+    box.configure(state="disabled")
+    ttk.Button(w, text="取消", command=w.destroy).pack(side="left", padx=12, pady=10)
+    def accept():
+        answer.append(True)
+        w.destroy()
+    ttk.Button(w, text="确认", command=accept).pack(side="right", padx=12, pady=10)
+    w.wait_visibility()
+    w.grab_set()
+    owner.wait_window(w)
+    return bool(answer)
+
+
+class TaskCenter:
+    def __init__(self, owner, host, goal=""):
+        self.host, self.services = host, host.screenshot_panel
+        self.data = self.services.library.path.parent
+        self.db = Journal(self.data / "assistant-tasks.sqlite3")
+        self.catalog = build()
+        self.active = None
+        self.busy = False
+        self.stop = Event()
+        self.clips = []
+        self.recommendations = []
+        self.buttons = []
+        w = self.window = tk.Toplevel(owner)
+        w.title("电脑助手 · 任务中心")
+        w.geometry("1000x700")
+        w.minsize(780, 540)
+        w.bind("<Destroy>", lambda ev: self.stop.set() if ev.widget == w else None)
+        header = self.bar()
+        self.goal = ttk.Entry(header)
+        self.goal.pack(side="left", fill="x", expand=True, padx=3)
+        self.goal.insert(0, goal)
+        self.goal.focus_set()
+        self.goal.bind("<Return>", lambda _: self.run(self.create))
+        self.button(header, "新建任务", self.create)
+        self.button(header, "任务历史", self.open)
+        self.button(header, "记忆与经验", self.memory)
+        self.status = tk.StringVar()
+        ttk.Label(w, textvariable=self.status, padding=(10, 4), wraplength=760).pack(anchor="w")
+        footer = self.bar("bottom")
+        self.button(footer, "补充或改计划", self.note)
+        self.button(footer, "暂停 / 恢复", self.pause)
+        self.button(footer, "撤回副本", self.undo)
+        self.button(footer, "重试", self.retry)
+        self.button(footer, "结束", self.finish)
+        self.button(footer, "取消任务", self.cancel)
+        self.button(footer, "删除记录", self.delete)
+        self.update_button = ttk.Button(footer, text="插话", command=self.interrupt)
+        self.update_button.pack(side="right")
+        self.run_when_stopped = False
+        self.stop_button = ttk.Button(footer, text="停止当前步骤", command=self.stop.set)
+        self.stop_button.pack(side="right")
+        bar = self.bar("bottom")
+        self.button(bar, "AI 规划或总结", self.think)
+        self.button(bar, "核对并执行下一步", self.execute)
+        self.button(bar, "拒绝并反馈", self.reject)
+        self.button(bar, "记录交接结果", self.verify)
+        self.continuous = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar, text="连续协助", variable=self.continuous).pack(side="left", padx=8)
+        body = ttk.Panedwindow(w, orient="horizontal")
+        body.pack(fill="both", expand=True, padx=8)
+        sidebar = ttk.Frame(body, padding=4)
+        body.add(sidebar, weight=1)
+        self.search = ttk.Entry(sidebar)
+        self.search.pack(fill="x")
+        self.search.bind("<KeyRelease>", lambda _: self.lookup())
+        self.items = tk.Listbox(sidebar, exportselection=False, width=34)
+        self.items.pack(fill="both", expand=True, pady=5)
+        self.items.bind("<<ListboxSelect>>", lambda _: self.describe())
+        self.items.bind("<Double-1>", lambda _: self.run(self.append))
+        self.help = tk.StringVar()
+        ttk.Label(sidebar, textvariable=self.help, wraplength=250).pack(anchor="w", pady=5)
+        self.button(sidebar, "加入计划", self.append)
+        self.button(sidebar, "剪贴板历史", self.clipboard)
+        self.report = ScrolledText(body, width=64, height=20, state="disabled", wrap="word", padx=12, pady=8)
+        body.add(self.report, weight=3)
+        self.lookup()
+        self.render()
+        if goal:
+            self.run(self.create)
+
+    def bar(self, side="top"):
+        bar = ttk.Frame(self.window, padding=(8, 5))
+        bar.pack(fill="x", side=side)
+        return bar
+
+    def button(self, bar, name, action):
+        b = ttk.Button(bar, text=name, command=lambda: self.run(action))
+        b.pack(side="left", padx=2)
+        self.buttons.append(b)
+
+    def run(self, action):
+        if self.busy:
+            return
+        try:
+            action()
+        except (ValueError, OSError, KeyError, TypeError, sqlite3.Error, tk.TclError) as exc:
+            if self.window.winfo_exists():
+                messagebox.showwarning("任务中心", str(exc), parent=self.window)
+        if self.window.winfo_exists() and not self.busy:
+            self.render()
+
+    def background(self, work, advance=False):
+        self.busy = True
+        self.stop.clear()
+        out = SimpleQueue()
+        for btn in self.buttons:
+            btn.configure(state="disabled")
+        self.stop_button.configure(state="normal")
+        self.update_button.configure(state="normal")
+        self.status.set("处理中，可在当前请求返回或安全检查点停止。")
+        def worker():
+            try:
+                work()
+                out.put(None)
+            except Exception as exc:
+                out.put(exc)
+        def poll():
+            if out.empty():
+                self.window.after(100, poll)
+                return
+            self.busy = False
+            error = out.get()
+            for btn in self.buttons:
+                btn.configure(state="normal")
+            if self.run_when_stopped:
+                self.run_when_stopped = False
+                if not error and self.active.s["state"] in {"paused", "ready", "review", "ask"}:
+                    self.run(self.note)
+            self.render()
+            if error:
+                messagebox.showwarning("任务暂停", str(error), parent=self.window)
+            elif advance and self.continuous.get() and not self.stop.is_set():
+                self.advance()
+        Thread(target=worker, daemon=True).start()
+        self.window.after(100, poll)
+
+    def advance(self):
+        state = self.active.s["state"]
+        if state in ("review", "ready"):
+            self.run(self.execute if state == "review" else self.think)
+
+    def interrupt(self):
+        self.stop.set()
+        self.continuous.set(False)
+        self.run_when_stopped = True
+        self.status.set("等待本步骤停止后补充约束，已完成的操作保留。")
+
+    def render(self):
+        self.update_button.configure(state="disabled")
+        self.stop_button.configure(state="disabled")
+        lines = ["在顶部填写目标，点击「新建任务」。", "",
+                 "可由 AI 按需查阅工具说明，也可以双击左侧工具自行安排。每次执行前都能修改计划。",
+                 "任务保存在本机，包括描述、参数、反馈、证据摘要和输出位置。请勿输入密码或验证码。",
+                 "中断后从任务历史继续，已执行的操作不会自动重放。"]
+        self.status.set("选择本机工具或从历史恢复任务")
+        if self.active:
+            s = self.active.s
+            self.status.set(f"{STATES[s['state']]}  ·  {len(s['results'])} 条结果  ·  {len(s['queue'])} 步待处理"
+                            f"  ·  引用 {len(s['hints'])} 条记忆  ·  规划请求 {s.get('decisions',0)} 次")
+            lines = [s["goal"], *s["notes"]]
+            if self.recommendations and s["state"] == "ready":
+                lines += ["", "本机相关记忆 · 在「记忆与经验」中选择引用"] + self.recommendations
+            if s["state"] == "done" and frequent(self.db):
+                lines += ["", "发现重复使用的参数，可在「记忆与经验 → 偏好候选」核对保存。"]
+            if s["state"] == "review" and s["queue"]:
+                source = s["queue"][0]["source"]
+                if source and not self.active.file_count(s["results"][source-1]):
+                    lines += ["", "临时搜索候选已失效。请用「补充或改计划」重新选择文件。"]
+            if s["error"]:
+                lines += ["", s["error"]]
+            if s["question"]:
+                lines += ["", "待补充  " + s["question"]]
+            if s["state"] in ("verify", "running"):
+                if s.get("pending"):
+                    lines += ["", s["pending"]]
+                lines += ["", "请先检查专项窗口或实际输出，再记录交接结果。不要重复执行。"]
+            if s["answer"]:
+                lines += ["", s["answer"], "证据编号  " + "、".join(map(str, s["refs"]))]
+            if s["queue"]:
+                lines += ["", "待核对计划"]
+                for i, item in enumerate(s["queue"], 1):
+                    tool = self.catalog.tools.get(item["tool"])
+                    source = f"  引用结果 {item['source']}" if item["source"] else ""
+                    lines += [f"{i}. {tool.title if tool else item['tool']}  {item['args'] or ''}{source}", item["why"]]
+            for row in reversed(s["results"]):
+                n = row["id"]
+                tool = self.catalog.tools.get(row["tool"])
+                lines += ["", f"#{n}  {tool.title if tool else row['tool']} · {RESULT.get(row['status'], row['status'])}",
+                          row["fact"]]
+                if n in self.active.private:
+                    lines.append(self.active.private[n])
+                elif row["receipt"]:
+                    lines.append(row["receipt"].get("root") or row["receipt"].get("withdrawn", ""))
+        self.report.configure(state="normal")
+        self.report.delete("1.0", "end")
+        self.report.insert("1.0", "\n".join(lines))
+        self.report.configure(state="disabled")
+
+    def require(self):
+        if not self.active:
+            raise ValueError("请先新建或打开任务。")
+        return self.active
+
+    def load(self, session):
+        self.active = session
+        self.continuous.set(False)
+        self.recommendations = [r["title"] for r in suggest(self.services.memory_path, session.s["goal"])[:3]]
+        self.search.delete(0, "end")
+        self.search.insert(0, session.s["goal"][:150])
+        self.lookup()
+
+    def create(self):
+        self.load(Session.create(self.db, self.catalog, self.goal.get()))
+        self.goal.delete(0, "end")
+
+    def open(self):
+        rows = self.db.recent()
+        n = select_one(self.window, "打开或恢复任务", [f"{at[:16]} UTC · {STATES[state]} · {goal}"
+                                                   for _, at, state, goal in rows])
+        if n is not None:
+            self.load(Session(self.db, self.catalog, self.db.load(rows[n][0])))
+
+    def lookup(self):
+        self.keys = []
+        self.items.delete(0, "end")
+        page = 0
+        while True:
+            found = self.catalog.search(self.search.get()[:4000], page=page)
+            for card in found["cards"]:
+                self.keys.append(card["id"])
+                self.items.insert("end", f"{card['name']}  ·  {card['effect']}")
+            if not found["more"]:
+                break
+            page += 1
+        self.items.selection_set(0)
+        self.describe()
+
+    def describe(self):
+        if self.items.curselection():
+            t = self.catalog.tools[self.keys[self.items.curselection()[0]]]
+            self.help.set(t.manual()["input"] + "。 " + t.result + "。 " + t.help)
+
+    def append(self):
+        session = self.require()
+        session.require("ready", "review")
+        if not self.items.curselection():
+            return
+        key = self.keys[self.items.curselection()[0]]
+        tool = self.catalog.tools[key]
+        args = {}
+        for k, spec in tool.args.items():
+            if isinstance(spec, tuple):
+                n = select_one(self.window, f"{tool.title} · {k}", spec)
+                v = None if n is None else spec[n]
+            elif isinstance(spec, list):
+                v = simpledialog.askinteger(tool.title, f"{k}  {spec[0]}–{spec[1]}\n{tool.help}",
+                                            minvalue=spec[0], maxvalue=spec[1], parent=self.window)
+            else:
+                v = simpledialog.askstring(tool.title, spec, parent=self.window)
+            if v is None:
+                return
+            args[k] = v
+        source = 0
+        if tool.source in ("files", "convert", "restore", "screen"):
+            previous = [row for row in session.s["results"] if session.file_count(row)]
+            options = [(r["id"], f"#{r['id']}  {r['fact']}") for r in previous]
+            for i, prior in enumerate(session.s["queue"], len(session.s["results"])+1):
+                before = self.catalog.tools[prior["tool"]]
+                if before.mode == "create" or before.key in {"download", "find", "locate_game"}:
+                    options.append((i, f"#{i}  计划中的 {before.title}"))
+            if options:
+                n = select_one(self.window, "输入来源", ["重新选择文件"] + [label for _, label in options])
+                if n is None:
+                    return
+                source = options[n-1][0] if n else 0
+        item = step(key, args, source)
+        session.validate(item, planned=session.s["queue"])
+        if len(session.s["queue"]) + len(session.s["results"]) >= 40:
+            raise ValueError("任务已达 40 步。")
+        session.change("append", queue=session.s["queue"]+[item], state="review", error="")
+
+    def memory(self):
+        Knowledge(self.window, self.services, self.active, self.render)
+
+    def think(self):
+        session = self.require()
+        session.require("ready")
+        mode = os.getenv("ICT_PLANNER", "direct").strip()
+        if mode not in ("direct", "agentarts"):
+            raise ValueError("ICT_PLANNER 应为 direct 或 agentarts。")
+        endpoint = Runtime.configured() if mode == "agentarts" else chat_endpoint()
+        refs = linked(self.services.memory_path, session.s["hints"])
+        def payload(data):
+            return {**data, "hints": refs}
+        notice = (f"接收端  {endpoint.base} · {endpoint.model}\n仅授权这一轮规划，最多 10 次请求。"
+                  "后续检索只追加工具说明、查询范围及校验提示。核对任务原文、记忆与结果摘要。\n\n"
+                  + json.dumps(payload(session.payload()), ensure_ascii=False, indent=2))
+        if confirm(self.window, "确认规划请求", notice):
+            def ask(data):
+                current = linked(self.services.memory_path, session.s["hints"])
+                if current != refs:
+                    raise ValueError("引用的记忆已变更，请重新核对。")
+                mark_used(self.services.memory_path, session.s["hints"], session.s["id"])
+                if mode == "agentarts":
+                    return endpoint.invoke(session.s["id"], payload(data))
+                return structured(endpoint, PROMPT, payload(data))
+            self.background(lambda: session.think(ask, self.stop.is_set), True)
+
+    def vision(self, ctx):
+        from io import BytesIO
+        from PIL import ImageTk
+        from .documents import PICTURES, picture
+        from .outputs import inputs
+        endpoint = Endpoint.configured("ICT_VISION")
+        choice = select_one(self.window, "屏幕内容来源", ["选择已有截图", "指定一个普通窗口，截取一次"])
+        if choice is None:
+            return False
+        if choice:
+            rows = windows()
+            labels = [f"{w.executable}  PID {w.pid}  ·  {title}" for w, title in rows]
+            n = select_one(self.window, "选择截图窗口", labels)
+            if n is None or not confirm(self.window, "仅在本机捕获一帧，稍后单独核对发送", labels[n]):
+                return False
+            raw = capture_once(rows[n])
+        else:
+            name = filedialog.askopenfilename(parent=self.window, title="选择本次截图")
+            if not name:
+                return False
+            ctx.inputs = (Path(name),)
+            raw, = inputs(ctx, PICTURES, maximum=1, limit=20*1024**2).values()
+        image = picture(raw).convert("RGB")
+        image.thumbnail((1800, 1800))
+        data = BytesIO()
+        image.save(data, format="PNG")
+        if data.tell() > 6*1024**2:
+            raise ValueError("预览过大，请裁剪后重试。")
+        ctx.preview = data.getvalue()
+        ctx.text = simpledialog.askstring("本次问题", "只发送本次问题和预览图。", initialvalue="请解释界面和报错。",
+                                          parent=self.window)
+        if not ctx.text:
+            return False
+        preview = tk.Toplevel(self.window)
+        preview.title("核对截图是否含隐私信息")
+        image.thumbnail((760, 480))
+        photo = ImageTk.PhotoImage(image, master=preview)
+        ttk.Label(preview, image=photo).pack()
+        preview.wait_visibility()
+        try:
+            if not messagebox.askyesno("授权单次图像分析", f"向 {endpoint.base}（{endpoint.model}）发送此图和问题？"
+                                       f"\n{ctx.text}", parent=preview, default="no"):
+                return False
+        finally:
+            if preview.winfo_exists():
+                preview.destroy()
+        ctx.vision = endpoint.vision
+        return True
+
+    def context(self, item, tool):
+        host = self.host
+        target = host.window
+        binding = (host.capture_group, target.pid, target.started) if target else None
+        ctx = Context(self.data, probe, host.performance.log, binding, cancel=self.stop.is_set)
+        source = tool.source
+        note = []
+        if item["source"]:
+            row = self.active.s["results"][item["source"]-1]
+            if row["receipt"].get("files"):
+                note.append(f"读取结果 #{row['id']}  {row['receipt']['root']}，将重新检查内容。")
+            else:
+                options = self.active.candidates[item["source"]]
+                values = Form(self.window, "从本机候选中选择", [
+                    ("list", "候选文件（编辑列表不会改变原编号）",
+                     "\n".join(f"{i}. {p}" for i, (p, _) in enumerate(options, 1)), 10),
+                    ("ids", "输入编号，多个用空格分隔", "1" if len(options) == 1 else "", 1)]).result
+                if not values:
+                    return None
+                ids = list(map(int, values["ids"].split()))
+                if not ids or len(set(ids)) != len(ids) or min(ids) < 1 or max(ids) > len(options):
+                    raise ValueError("请核对候选编号。")
+                ctx.inputs = tuple(options[i-1][0] for i in ids)
+                note.extend(map(str, ctx.inputs))
+        elif source in ("files", "convert", "restore", "screen"):
+            paths = filedialog.askopenfilenames(parent=self.window, title="选择本次输入文件")
+            if not paths:
+                return None
+            ctx.inputs = tuple(map(Path, paths))
+            note.extend(paths)
+        elif source == "folder":
+            ctx.root = filedialog.askdirectory(parent=self.window, mustexist=True, title="选择本次授权的目录")
+            if not ctx.root:
+                return None
+            note.append("检查范围  " + ctx.root)
+        elif source == "url":
+            values = Form(self.window, "仅输入无密钥的公开直链", [
+                ("url", "下载地址（HTTPS，不含登录信息）", "", 2),
+                ("digest", "发行方 SHA-256（可选）", "", 1)]).result
+            if not values:
+                return None
+            ctx.text = (values["url"], values["digest"])
+            note.extend(ctx.text)
+        elif source == "vision":
+            return ctx if self.vision(ctx) else None
+        elif source == "clip":
+            note.append("读取当前剪贴板并将结果保留在本窗口历史，最长 20 条。")
+        elif source == "notifications":
+            values = Form(self.window, "手动选择通知", [("text", "每行一条，限 24000 字", "", 10)]).result
+            if not values or len(values["text"]) > 24000:
+                return None
+            ctx.text = values["text"]
+        elif source == "app":
+            apps = packaged(ctx.reader)
+            n = select_one(self.window, "选择已安装应用", [name for name, _ in apps])
+            if n is None:
+                return None
+            ctx.window = apps[n]
+            note.extend(ctx.window)
+        elif source == "window":
+            rows = windows()
+            labels = [f"{w.executable}  PID {w.pid}  ·  {title}" for w, title in rows]
+            n = select_one(self.window, "选择当前操作的窗口", labels)
+            if n is None:
+                return None
+            ctx.window = rows[n][0]
+            note.append(labels[n])
+        if source in ("convert", "restore", "output", "url"):
+            ctx.destination = filedialog.askdirectory(parent=self.window, mustexist=True, title="选择新副本的父目录")
+            if not ctx.destination:
+                return None
+            note.append("新建于  " + ctx.destination)
+        if tool.key in ("performance", "trial"):
+            note.append(f"游戏与进程  {binding[:2]}" if binding else "未绑定游戏。")
+        notice = "\n".join([tool.title, MODES[tool.mode], tool.manual()["risk"], item["why"], str(item["args"]), tool.help, *note])
+        if not confirm(self.window, "只批准当前步骤", notice):
+            return None
+        if source == "clip":
+            ctx.text = self.window.clipboard_get()
+        return ctx
+
+    def execute(self):
+        session = self.require()
+        session.require("review")
+        item = session.s["queue"][0]
+        tool = session.validate(item)
+        ctx = self.context(item, tool)
+        if not ctx:
+            return
+        if tool.mode == "panel":
+            goal = "\n".join([session.s["goal"], *session.s["notes"]])
+            session.handoff(lambda key: self.catalog.handlers[key](self.host, self.window, goal))
+            return
+        def perform():
+            session.perform(ctx)
+            if tool.key == "clipboard" and session.s["results"][-1]["status"] == "ok":
+                self.clips = [session.private[len(session.s["results"])], *self.clips][:20]
+        self.background(perform, True)
+
+    def clipboard(self):
+        query = simpledialog.askstring("剪贴板历史", "本窗口内搜索，留空列出全部", parent=self.window)
+        if query is None:
+            return
+        matches = [s for s in self.clips if query.casefold() in s.casefold()]
+        n = select_one(self.window, "选择文本", [s[:90] for s in matches])
+        if n is not None and confirm(self.window, "复制并替换当前剪贴板", matches[n]):
+            self.window.clipboard_clear()
+            self.window.clipboard_append(matches[n])
+
+    def note(self):
+        session = self.require()
+        message = simpledialog.askstring("更新目标或约束", session.s["question"] +
+                    "\n原待办会被清空，已完成的结果保留。", parent=self.window)
+        if message:
+            session.note(message)
+            if self.continuous.get():
+                self.advance()
+
+    def reject(self):
+        session = self.require()
+        session.require("review")
+        text = simpledialog.askstring("拒绝本步", "补充建议（可留空）。剩余计划将作废。", parent=self.window)
+        if text is not None:
+            session.reject(text)
+            if self.continuous.get():
+                self.advance()
+
+    def verify(self):
+        session = self.require()
+        session.require("running", "verify")
+        if session.s.get("withdrawal"):
+            if confirm(self.window, "重新核对撤回结果", session.s["pending"]):
+                self.background(lambda: session.resolve_withdrawal(session.s["withdrawal"]))
+            return
+        ok = messagebox.askyesnocancel("核对实际状态", "先确认旧操作已经停止。实际目标已达成吗？\n"
+                                       "是：记录已核对。否：记录未完成。取消：保持待核对。",
+                                       parent=self.window, default="cancel")
+        if ok is not None:
+            note = simpledialog.askstring("核对结果", "说明实际结果。请勿提供密码或个人数据。", parent=self.window)
+            if note:
+                session.reconcile(ok, note)
+                if self.continuous.get():
+                    self.advance()
+
+    def pause(self):
+        s = self.require()
+        self.continuous.set(False)
+        s.resume() if s.s["state"] == "paused" else s.pause()
+
+    def retry(self):
+        s = self.require()
+        s.require("ready", "paused")
+        if len(s.s["results"]) >= 40 or s.s["queue"]:
+            raise ValueError("已有待办或已达步数上限。")
+        previous = [r for r in s.s["results"] if r["status"] in ("failed", "missing", "stopped", "unconfirmed")]
+        n = select_one(self.window, "先核对上次实际结果，重新安排一个步骤",
+                       [f"#{r['id']} · {r['tool']} · {r['fact']}" for r in previous])
+        if n is not None:
+            item = previous[n]["step"]
+            s.validate(item)
+            s.change("retry", queue=[item], state="review", error="")
+
+    def finish(self):
+        self.require().close()
+
+    def cancel(self):
+        self.require().close(True)
+
+    def undo(self):
+        s = self.require()
+        items = [row for row in s.s["results"] if row["status"]=="ok" and row["receipt"].get("files")]
+        n = select_one(self.window, "选择要撤回的输出", [r["receipt"]["root"] for r in items])
+        if n is not None and messagebox.askyesno("确认撤回", "核验全部文件后将目录移到同级撤回区。"
+                "本次剩余计划会被清空，后续产物不会自动撤回。", default="no", parent=self.window):
+            self.background(lambda: s.undo(items[n]["id"]))
+
+    def delete(self):
+        s = self.require()
+        if s.s["state"] not in TERMINAL:
+            raise ValueError("请先核对并结束或取消任务。")
+        if messagebox.askyesno("删除本机记录", "输出文件与单独保存的记忆保留，删除后无法从这里撤回副本。"
+                               "\n确定删除任务历史？", parent=self.window, default="no"):
+            self.db.remove(s.s)
+            self.active = None

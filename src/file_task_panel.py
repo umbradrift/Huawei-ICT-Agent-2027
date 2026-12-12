@@ -27,6 +27,10 @@ RULES = """你是文件助手。只返回 {"tool":"工具","arguments":{}} 或 {
 
 
 class Options(simpledialog.Dialog):
+    def __init__(self, parent, title, goal=""):
+        self.goal = goal
+        super().__init__(parent, title)
+
     def body(self, panel):
         self.mode = tk.StringVar(panel, value="agent")
         self.options = {}
@@ -36,6 +40,7 @@ class Options(simpledialog.Dialog):
         ttk.Label(panel, text="任务或关键词（查重、分类和查看历史可留空）").pack(anchor="w", pady=(10, 2))
         self.query = tk.Text(panel, width=65, height=3, wrap="char")
         self.query.pack(fill="x")
+        self.query.insert("1.0", self.goal)
         for key, label in [("draft", "允许助手制作整理草稿，应用前我会检查"),
                            ("content", "允许助手在本机读文档、查重及提出 ZIP 方案"),
                            ("semantic", "使用已配置的本机向量服务匹配文档片段"),
@@ -112,14 +117,14 @@ def remember_changes(services, parent, root, moves, reverse):
     services.review_memory(title, detail, endpoint, save, parent=parent)
 
 
-def open_file_task(owner, services):
+def open_file_task(owner, services, goal=""):
     if services.busy:
         return
     selected = filedialog.askdirectory(parent=owner, title="选择本轮授权的文件夹")
     if not selected:
         return
     root = Path(selected).resolve()
-    options = Options(owner, title="文件助手").result
+    options = Options(owner, title="文件助手", goal=goal).result
     if not options:
         return
     mode, query, flags = options

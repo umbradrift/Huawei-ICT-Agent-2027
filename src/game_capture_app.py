@@ -14,6 +14,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
+from .assistant.panel import TaskCenter, requested as task_request
+from .assistant.knowledge import Knowledge
 from .operator_panel import OperatorPanel
 from .desktop_operator import requested as operator_request
 from .cleanup_panel import CleanupPanel
@@ -81,7 +83,7 @@ class CaptureApp:
         self.busy = False
         self.overlay_visible = False
 
-        root.title("游戏截图助手")
+        root.title("电脑助手 · 游戏与工具")
         root.minsize(530, 470)
         root.protocol("WM_DELETE_WINDOW", self.close)
         body = ttk.Frame(root, padding=14)
@@ -104,6 +106,7 @@ class CaptureApp:
 
         toolbar = ttk.Frame(body)
         toolbar.pack(fill="x")
+        ttk.Button(toolbar, text="任务中心", command=lambda: TaskCenter(root, self)).pack(side="left", padx=(0, 8))
         ttk.Label(toolbar, text="图库").pack(side="left")
         self.game = ttk.Combobox(toolbar, state="readonly", width=20)
         self.game.pack(side="left", padx=6)
@@ -154,7 +157,34 @@ class CaptureApp:
             panel = {"health": DiagnosticPanel, "software": SoftwarePanel, "space": DiskPanel}[key]
             panel(owner, self.screenshot_panel, goal)
 
+    def open_task_panel(self, owner, key, goal):
+        service = self.screenshot_panel
+        handlers = {
+            "file_manager": lambda: open_file_task(owner, service, goal),
+            "disk_manager": lambda: DiskPanel(owner, service, goal),
+            "install": lambda: SoftwarePanel(owner, service, goal),
+            "settings": lambda: SettingsPanel(owner, service, goal),
+            "diagnose": lambda: DiagnosticPanel(owner, service, goal),
+            "operate": lambda: OperatorPanel(owner, service, goal),
+            "browser": lambda: open_browser_task(owner, service, goal),
+            "tune": lambda: self.performance.open(self.capture_group or "未绑定", self.window),
+            "mods": lambda: QuickPanel(owner, service, goal, self.game_id),
+            "prism": lambda: ModPanel(owner, service, goal),
+            "dps": lambda: open_dps(owner, service, self.game_id),
+            "game_chat": self.open_chat,
+            "cleanup": self.cleanup.edit,
+            "joint": lambda: ComputerPanel(owner, self, goal),
+            "memories": lambda: Knowledge(owner, service),
+        }
+        if key not in handlers:
+            raise ValueError("未知专项入口。")
+        return handlers[key]()
+
     def local_request(self, text):
+        match = task_request(text)
+        if match:
+            TaskCenter(self.chat.window, self, text.strip()[match.end():].strip())
+            return True
         if computer_request(text):
             goal = text[3:].strip() if text.lower().startswith("/pc") else text
             ComputerPanel(self.chat.window, self, goal)
@@ -194,6 +224,8 @@ class CaptureApp:
         menu = tk.Menu(button, tearoff=False)
         target_owner = lambda: self.chat.window if self.chat.window and self.chat.window.winfo_viewable() else self.root
         actions = [
+            ("通用助手 · 任务中心", lambda: TaskCenter(target_owner(), self)),
+            ("记忆与经验", lambda: Knowledge(target_owner(), self.screenshot_panel)),
             ("电脑助手 · 联合排查", lambda: ComputerPanel(target_owner(), self)),
             ("网页操作", lambda: open_browser_task(target_owner(), self.screenshot_panel)),
             ("游戏性能调优", lambda: self.performance.open(self.capture_group or "未绑定", self.window)),
