@@ -16,6 +16,7 @@ from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
 from .everyday.panels import Maintenance, DevicePanel, Finder, QueuePanel, CheckupPanel, requested as daily_request
 from .system_tools import TOOLS as SYSTEM_TOOLS, requested as system_request
+from .companion import GAMES, requested as companion_request
 from .study import TOOLS as STUDY_TOOLS, requested as study_request
 from .assistant.panel import TaskCenter, requested as task_request
 from .assistant.knowledge import Knowledge
@@ -163,6 +164,9 @@ class CaptureApp:
 
     def open_task_panel(self, owner, key, goal):
         service = self.screenshot_panel
+        if key in GAMES:
+            from .companion.game_panel import GamePanel
+            return GamePanel(owner, self, key)
         if key in SYSTEM_TOOLS:
             from .system_tools.panel import SystemPanel
             return SystemPanel(owner, service, key)
@@ -207,7 +211,7 @@ class CaptureApp:
             goal = text[3:].strip() if text.lower().startswith("/pc") else text
             ComputerPanel(self.chat.window, self, goal)
             return True
-        key = study_request(text) or system_request(text) or daily_request(text)
+        key = companion_request(text) or study_request(text) or system_request(text) or daily_request(text)
         if key:
             self.open_task_panel(self.chat.window, key, text)
             return True
@@ -261,6 +265,10 @@ class CaptureApp:
         for key, (name, _) in SYSTEM_TOOLS.items():
             system.add_command(label=name, command=lambda k=key: self.open_task_panel(target_owner(), k, ""))
         menu.add_cascade(label="系统管理", menu=system)
+        extra = tk.Menu(menu, tearoff=False)
+        for key, (name, _) in GAMES.items():
+            extra.add_command(label=name, command=lambda k=key: self.open_task_panel(target_owner(), k, ""))
+        menu.add_cascade(label="游戏分析与档案", menu=extra)
         actions = [
             ("通用助手 · 任务中心", lambda: TaskCenter(target_owner(), self)),
             ("记忆与经验", lambda: Knowledge(target_owner(), self.screenshot_panel)),

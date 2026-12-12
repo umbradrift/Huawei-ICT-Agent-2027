@@ -2,6 +2,7 @@
 from .catalog import Catalog, Tool, Output
 from ..everyday.checkup import checkup
 from ..system_tools import TOOLS as SYSTEM_TOOLS
+from ..companion import GAMES
 from ..study import TOOLS as STUDY_TOOLS
 from .. import computer_agent, windows_settings
 from ..file_agent import FileAgent
@@ -84,6 +85,7 @@ def graphics(ctx, topic):
 
 # Each id corresponds to a concrete, already reviewed UI entry point in CaptureApp.
 PANELS = {
+    **{key: ("game", name, aliases) for key, (name, aliases) in GAMES.items()},
     **{key: ("system", name, aliases) for key, (name, aliases) in SYSTEM_TOOLS.items()},
     **{key: ("work", name, aliases) for key, (name, aliases) in STUDY_TOOLS.items()},
     "file_manager": ("files", "整理文件与版本对比", "桌面整理 分类 重命名 移动 搜正文 查重 撤销"),

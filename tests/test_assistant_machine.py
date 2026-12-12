@@ -23,7 +23,7 @@ class MachineTests(unittest.TestCase):
         self.task = Session.create(Journal(self.root/"tasks.db"),self.c,"游戏掉帧，排查并对比")
 
     def test_tools_and_actual_env(self):
-        self.assertEqual(len(self.c.tools), 77)
+        self.assertEqual(len(self.c.tools), 87)
         for t in self.c.tools.values():
             self.assertTrue(all(t.manual()[k] for k in ("risk","confirmation","undo","on_error")))
         dev = self.c.execute("developer",{},self.ctx)
