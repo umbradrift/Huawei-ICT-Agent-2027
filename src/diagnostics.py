@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import PureWindowsPath
 import re
 import sqlite3
+from .memory_history import live
 import subprocess
 import time
 from uuid import uuid4
@@ -249,5 +250,5 @@ def earlier(path, scope):
     suffix = f" 电脑诊断 · {MODES[scope.mode]} · {scope.target or '本机'}"
     with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True)) as db:
         return [text for text, in db.execute(
-            "SELECT detail FROM memories WHERE substr(title,11)=? COLLATE NOCASE ORDER BY rowid DESC LIMIT 5",
+            f"SELECT detail FROM memories WHERE {live(db)} AND substr(title,11)=? COLLATE NOCASE ORDER BY rowid DESC LIMIT 5",
             (suffix,))]

@@ -16,6 +16,7 @@ from uuid import uuid4
 from .action_review import command_warnings, normalize
 from .desktop_operator import DANGEROUS, LABELS, PRIVATE
 from .memory_selection import Memory
+from .memory_history import live, purge, reliability
 from .memory_workflow import unit_vector
 
 LEARNABLE = {"invoke", "toggle", "expand", "collapse", "select", "scroll_up", "scroll_down"}
@@ -73,6 +74,7 @@ class Lesson:
     goal: str
     note: str
     steps: tuple[Step, ...]
+    memory_id: str = ""
 
     def memory(self):
         title = f"{date.today()} 桌面操作 · {self.app.name} {self.app.version} · {self.goal} · 已确认 {len(self.steps)} 步"
@@ -107,8 +109,8 @@ def history(path, app):
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro", uri=True)) as db:
         if not exists(db):
             return []
-        return db.execute("""SELECT m.id,m.title,m.detail FROM desktop_experiences AS e
-            JOIN memories AS m ON m.id=e.memory_id WHERE e.app=? ORDER BY m.rowid DESC""", (app.scope,)).fetchall()
+        return db.execute(f"""SELECT m.id,m.title,m.detail FROM desktop_experiences AS e
+            JOIN memories AS m ON m.id=e.memory_id WHERE e.app=? AND {live(db, "m.id")} ORDER BY m.rowid DESC""", (app.scope,)).fetchall()
 
 
 def forget(path, app, memory_id):
@@ -117,7 +119,7 @@ def forget(path, app, memory_id):
                              (memory_id, app.scope)).rowcount
         if deleted != 1:
             raise ValueError("这条经验不存在或不属于当前应用。")
-        db.execute("DELETE FROM memories WHERE id=?", (memory_id,))
+        purge(db, memory_id)
 
 
 def candidates(store, app, task, view):
@@ -127,12 +129,14 @@ def candidates(store, app, task, view):
     with closing(sqlite3.connect(store.path)) as db:
         if not exists(db):
             return []
-        rows = db.execute("""SELECT m.title,m.vector,e.goal,e.note,e.steps
+        rows = db.execute(f"""SELECT m.title,m.vector,e.goal,e.note,e.steps,m.id
             FROM desktop_experiences AS e JOIN memories AS m ON m.id=e.memory_id
-            WHERE e.app=? AND e.version=? AND e.entry=? AND m.embedding_model=?
+            WHERE e.app=? AND e.version=? AND e.entry=? AND m.embedding_model=? AND {live(db, "m.id")}
             ORDER BY m.rowid DESC""", (app.scope, app.version, entry, store.embedding_model)).fetchall()
+        rates = {r[-1]: reliability(db, r[-1]) for r in rows}
+    rows.sort(key=lambda r: -rates[r[-1]])
     result, seen = [], set()
-    for title, encoded, goal, note, raw in rows:
+    for title, encoded, goal, note, raw, key_id in rows:
         key = " ".join(goal.casefold().split())
         if key in seen:
             continue
@@ -140,18 +144,18 @@ def candidates(store, app, task, view):
         if not 1 <= len(steps) <= 12 or steps[0].locate(view) is None:
             continue
         seen.add(key)
-        lesson = Lesson(app, goal, note, steps)
+        lesson = Lesson(app, goal, note, steps, key_id)
         if key == " ".join(task.casefold().split()):
             return [(title, lesson)]
-        result.append((title, lesson, encoded))
+        result.append((title, lesson, encoded, rates[key_id]))
     if not result:
         return []
     vector = unit_vector(store.embed(task))
     ranked = []
-    for title, lesson, encoded in result:
+    for title, lesson, encoded, rate in result:
         score = fsum(a*b for a, b in zip(vector, json.loads(encoded), strict=True))
         if score >= 0.60:
-            ranked.append((score, title, lesson))
+            ranked.append((score + .15*(rate-.5), title, lesson))
     return [(t, lesson) for _, t, lesson in sorted(ranked, key=lambda row: -row[0])[:3]]
 
 
@@ -166,6 +170,8 @@ class Experience:
         self.records = []
         self.reason = "" if app.version else "未取得可靠文件版本，本次不学习。"
         self.finished = False
+        self.used_id = ""
+        self.run_id = uuid4().hex
 
     def offer(self, task, view, log):
         if self.store is None or self.reason:
@@ -204,6 +210,7 @@ class Experience:
             if not number:
                 self.drop(log)
                 return
+            self.used_id = self.active.memory_id
             payload["experience_hint"] = dict(action=step.action, id=number, note=self.active.note,
                                               step=self.index+1, total=len(self.active.steps))
 

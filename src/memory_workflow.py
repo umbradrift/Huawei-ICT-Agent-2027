@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
+from .memory_history import attach_default, live, setup
 from .memory_selection import Memory, WRITE_RULES, answer_with_memory
 
 
@@ -40,6 +41,7 @@ class MemoryStore:
             )""")
             if "title_vector" not in {column[1] for column in db.execute("PRAGMA table_info(memories)")}:
                 db.execute("ALTER TABLE memories ADD COLUMN title_vector TEXT")
+            setup(db)
 
     def save(self, memory, *, screenshot=None, attach=None):
         """An optional local attachment is committed atomically with both vectors."""
@@ -54,6 +56,7 @@ class MemoryStore:
                         self.embedding_model, json.dumps(vector), json.dumps(title_vector)))
             if attach is not None:
                 attach(db, memory.id)
+            attach_default(db, memory)
             if screenshot is not None:
                 db.execute("""CREATE TABLE IF NOT EXISTS memory_screenshots (
                     memory_id TEXT PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
@@ -68,7 +71,7 @@ class MemoryStore:
     def _rows(self):
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute(
-                "SELECT id, title, detail, vector FROM memories WHERE embedding_model = ?",
+                f"SELECT id, title, detail, vector FROM memories WHERE embedding_model = ? AND {live(db)}",
                 (self.embedding_model,),
             ).fetchall()
 

@@ -11,6 +11,7 @@ from tkinter.scrolledtext import ScrolledText
 from .desktop_forms import chat_endpoint
 from .desktop_operator import Halt, Outcome, model_step, run
 from .desktop_experience import Experience
+from .memory_history import feedback, mark_used
 from .experience_panel import confirm_lesson, show_history
 from .screenshot_assistant import Endpoint, configured_memory
 from .windows_operator import Operator, app_identity, bind
@@ -176,7 +177,7 @@ class OperatorPanel:
                         extra = "\n未配置向量端点，本次跳过经验检索。"
                     else:
                         extra = (f"\n启用经验检索。相似匹配可能向 {embedding.base} 发送任务描述生成向量。"
-                                 "聊天模型可看到匹配的经验标题、选中经验的当前步骤提示及备注。")
+                                 "聊天模型可看到匹配的经验标题、选中经验的当前步骤提示及备注。本机记录经验使用次数。")
             except ValueError as exc:
                 self.status.set(str(exc))
                 return
@@ -228,6 +229,17 @@ class OperatorPanel:
             self.poll_remaining()
             title = TITLES.get(result.status, "本机控件 · 未发送")
             self.status.set(title)
+            if learning and learning.used_id:
+                try:
+                    key, run_id = learning.used_id, learning.run_id
+                    mark_used(self.service.memory_path, [key], run_id)
+                    if not stopped() and self.window.winfo_exists():
+                        answer = messagebox.askyesnocancel("核对本次经验", "这条历史操作经验对完成任务有帮助吗？"
+                            "选择取消可跳过评价。", parent=self.window, default="cancel")
+                        if answer is not None:
+                            feedback(self.service.memory_path, key, run_id, answer)
+                except (ValueError, sqlite3.Error):
+                    self.log("这条经验已变化或不可用，未更新统计。")
             if (learning and learning.finished and not stopped() and result.status in ("step", "done")):
                 if learning.records and not learning.reason:
                     self.trail, self.completed_task = learning, goal

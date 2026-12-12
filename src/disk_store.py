@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+from .memory_history import live
 import stat
 import time
 from uuid import uuid4
@@ -49,7 +50,7 @@ def protect_memory(report, memory_path):
     names = {Path(i.relative).name.casefold() for i in report.largest + candidates}
     matches = set()
     with closing(sqlite3.connect(memory_path.resolve().as_uri()+"?mode=ro", uri=True)) as db:
-        for title, detail in db.execute("SELECT title,detail FROM memories"):
+        for title, detail in db.execute(f"SELECT title,detail FROM memories WHERE {live(db)}"):
             text = (title + "\n" + detail).casefold()
             matches.update(n for n in names - matches if n in text)
             if matches == names:
