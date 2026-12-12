@@ -8,3 +8,6 @@ dxcam==0.3.0 ; sys_platform == "win32" and platform_machine == "AMD64"
 
 # Text-layer PDF search in authorized folders.
 pypdf>=6.0,<7
+
+# Microsoft UI Automation client for the isolated desktop worker.
+comtypes==1.5.0 ; sys_platform == "win32"

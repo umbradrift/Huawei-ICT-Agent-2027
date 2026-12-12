@@ -14,6 +14,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
+from .operator_panel import OperatorPanel
+from .desktop_operator import requested as operator_request
 from .cleanup_panel import CleanupPanel
 from .diagnostic_panel import DiagnosticPanel
 from .diagnostics import route as diagnostic_request
@@ -144,6 +146,12 @@ class CaptureApp:
         root.after(250, self.update_overlay)
 
     def local_request(self, text):
+        if operator_request(text):
+            goal = text.strip()
+            if goal.lower().startswith("/desktop"):
+                goal = goal[8:].strip()
+            OperatorPanel(self.chat.window, self.screenshot_panel, goal)
+            return True
         if text.strip().lower().split(maxsplit=1)[:1] == ["/settings"]:
             SettingsPanel(self.chat.window, self.screenshot_panel, text)
             return True
@@ -180,6 +188,7 @@ class CaptureApp:
             ("全队 DPS", lambda: open_dps(target_owner(), self.screenshot_panel, self.game_id)),
             ("MOD 助手 · 批量安装", lambda: QuickPanel(target_owner(), self.screenshot_panel, game=self.game_id)),
             ("MOD 助手 · Minecraft", lambda: ModPanel(target_owner(), self.screenshot_panel)),
+            ("桌面操作助手", lambda: OperatorPanel(target_owner(), self.screenshot_panel)),
             ("Windows 系统设置", lambda: SettingsPanel(target_owner(), self.screenshot_panel)),
             ("电脑故障诊断", lambda: DiagnosticPanel(target_owner(), self.screenshot_panel)),
             ("软件安装与管理", lambda: SoftwarePanel(target_owner(), self.screenshot_panel)),

@@ -8,6 +8,7 @@ from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from . import windows_settings as native
+from .operator_panel import OperatorPanel
 from .desktop_forms import chat_endpoint, structured
 from .settings_power import LABELS, SUPPLIES, PowerSession
 from .settings_workflow import (GUIDES, PROMPT, STARTUP_PROMPT, TOPICS, Suggestion, advise,
@@ -33,6 +34,7 @@ class SettingsPanel:
         self.question.pack(side="left", fill="x", expand=True, padx=5)
         self.button(row, "按描述选择", lambda: self.choose(suggest(self.question.get())))
         self.button(row, "请 AI 分析", self.ai)
+        self.button(row, "桌面协助", self.assist)
         row = self.bar(w)
         self.topic = ttk.Combobox(row, values=list(TOPICS.values()), state="readonly", width=18)
         self.topic.pack(side="left", padx=5)
@@ -113,6 +115,10 @@ class SettingsPanel:
                 "此项请在 Windows 设置页中操作和验证。" if key else
                 "支持合盖、睡眠、熄屏、启动项、默认浏览器、游戏免打扰、多显示器、声音和蓝牙。")
         self.display((suggestion.reason + "\n\n" if suggestion.reason else "") + hint)
+
+    def assist(self):
+        goal = self.question.get().strip() or self.topic.get()
+        OperatorPanel(self.window, self.service, f"在我绑定的设置窗口查找相关选项，找到后停下让我确认。需求为 {goal}")
 
     def page(self):
         if not self.key():

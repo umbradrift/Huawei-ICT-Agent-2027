@@ -17,6 +17,7 @@
 - [软件安装与管理](docs/software.md)
 - [电脑故障诊断](docs/diagnostics.md)
 - [Windows 系统设置助手](docs/windows-settings.md)
+- [桌面操作助手](docs/desktop-operator.md)
 - [云端环境、Windows 协作与密钥配置](docs/environment.md)
 - [AgentArts SDK、API 与部署](docs/agentarts.md)
 

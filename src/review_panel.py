@@ -49,7 +49,15 @@ def ask(parent, ticket, explanation):
     ttk.Label(dialog, text=message, wraplength=540, justify="left").pack(padx=16, pady=12, anchor="w")
     frame = ttk.Frame(dialog)
     frame.pack(fill="both", expand=True, padx=16)
-    details = tk.Text(frame, width=72, height=10, wrap="char")
+    preview = getattr(ticket, "image", None)
+    if preview:
+        from io import BytesIO
+        from PIL import Image, ImageTk
+        with Image.open(BytesIO(preview)) as img:
+            img.thumbnail((min(dialog.winfo_screenwidth()-90, 850), max(120, dialog.winfo_screenheight()-475)))
+            dialog.thumbnail = ImageTk.PhotoImage(img, master=dialog)
+        ttk.Label(frame, image=dialog.thumbnail).pack(side="top", pady=4)
+    details = tk.Text(frame, width=72, height=5 if preview else 10, wrap="char")
     scrollbar = ttk.Scrollbar(frame, command=details.yview)
     scrollbar.pack(side="right", fill="y")
     details.configure(yscrollcommand=scrollbar.set)
