@@ -117,7 +117,8 @@ class Reader:
                                 rect.left, rect.top, rect.right, rect.bottom)
                     token = sha256(repr(identity).encode()).hexdigest()
                     result["controls"].append(dict(role=role, name=name, state=state,
-                                                   actions=list(ops), token=token))
+                                                   actions=list(ops), token=token,
+                                                   feature=sha256((identity[1] or "").encode()).hexdigest()))
                     self.refs.append((element, ops))
                     if focus:
                         result["focused"] = len(self.refs)

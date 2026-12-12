@@ -41,7 +41,8 @@ class MemoryStore:
             if "title_vector" not in {column[1] for column in db.execute("PRAGMA table_info(memories)")}:
                 db.execute("ALTER TABLE memories ADD COLUMN title_vector TEXT")
 
-    def save(self, memory, *, screenshot=None):
+    def save(self, memory, *, screenshot=None, attach=None):
+        """An optional local attachment is committed atomically with both vectors."""
         vector = unit_vector(self.embed(memory.detail))
         title_vector = unit_vector(self.embed(memory.title))
         if len(title_vector) != len(vector):
@@ -51,6 +52,8 @@ class MemoryStore:
                           VALUES (?, ?, ?, ?, ?, ?)""",
                        (memory.id, memory.title, memory.detail,
                         self.embedding_model, json.dumps(vector), json.dumps(title_vector)))
+            if attach is not None:
+                attach(db, memory.id)
             if screenshot is not None:
                 db.execute("""CREATE TABLE IF NOT EXISTS memory_screenshots (
                     memory_id TEXT PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,

@@ -1,6 +1,7 @@
 """Desktop operator UI. No implicit screen capture, window switching or task resumption."""
 import ctypes as ct
 import os
+import sqlite3
 from queue import Empty, SimpleQueue
 from threading import Event
 import tkinter as tk
@@ -9,8 +10,10 @@ from tkinter.scrolledtext import ScrolledText
 
 from .desktop_forms import chat_endpoint
 from .desktop_operator import Halt, Outcome, model_step, run
-from .screenshot_assistant import Endpoint
-from .windows_operator import Operator, bind
+from .desktop_experience import Experience
+from .experience_panel import confirm_lesson, show_history
+from .screenshot_assistant import Endpoint, configured_memory
+from .windows_operator import Operator, app_identity, bind
 
 MODES = {"preview": "只预览下一步", "step": "确认后执行一步", "guided": "连续协助 · 逐步确认"}
 TITLES = {"preview": "待操作预览 · 未执行", "done": "模型判断已完成 · 请核对",
@@ -20,14 +23,16 @@ TITLES = {"preview": "待操作预览 · 未执行", "done": "模型判断已完
 class OperatorPanel:
     def __init__(self, owner, services, question=""):
         self.service = services
+        self.app = self.trail = None
+        self.completed_task = ""
         self.target = None
         self.running = False
         self.stop = Event()
         self.events = SimpleQueue()
         w = self.window = tk.Toplevel(owner)
         w.title("桌面操作助手 · 一次只操作一个窗口")
-        w.geometry("895x615")
-        w.minsize(730, 520)
+        w.geometry("930x665")
+        w.minsize(765, 575)
         w.protocol("WM_DELETE_WINDOW", self.close)
         w.bind("<Destroy>", lambda e: self.stop.set() if e.widget is w else None)
         ttk.Label(w, text="1  绑定应用窗口", padding=(14, 8)).pack(anchor="w")
@@ -47,6 +52,12 @@ class OperatorPanel:
         self.images = tk.BooleanVar(w, False)
         ttk.Checkbutton(line, text="允许申请单窗口截图（每张单独确认）", variable=self.images).pack(side="left", padx=8)
         line = self.row()
+        self.recall = tk.BooleanVar(w, False)
+        ttk.Checkbutton(line, text="参考已保存的操作经验", variable=self.recall).pack(side="left", padx=4)
+        self.save_button = ttk.Button(line, text="确认成功并保存经验", state="disabled", command=self.remember)
+        self.save_button.pack(side="left", padx=4)
+        self.button(line, "管理本机经验", self.history)
+        line = self.row()
         self.button(line, "仅本机查看控件", lambda: self.start(True))
         self.button(line, "开始任务", lambda: self.start(False))
         self.button(line, "停止 · F8", self.cancel)
@@ -55,7 +66,7 @@ class OperatorPanel:
         self.output = ScrolledText(w, wrap="word", padx=10, pady=8, height=10, state="disabled")
         self.output.pack(fill="both", expand=True, padx=14, pady=6)
         self.log("默认只预览。控件名称也可能包含隐私，建议先在本机查看。"
-                 "每次开始仅使用当前任务描述和实时界面。操作记录仅在此窗口显示，停止不会撤销已执行的动作。")
+                 "仅在勾选后检索经验，保存前需再次确认。停止不会撤销已执行的动作。")
         w.after(60, self.poll)
 
     def row(self):
@@ -96,12 +107,28 @@ class OperatorPanel:
                 self.status.set(text)
         self.window.after(60, self.poll)
 
+    def remember(self):
+        if not self.running:
+            confirm_lesson(self.window, self.service, self.trail, self.completed_task)
+
+    def history(self):
+        if self.running or self.service.busy or not self.app:
+            self.status.set("请先绑定可识别的程序，等待当前任务结束。")
+            return
+        show_history(self.window, self.service, self.app)
+
+    def clear_lesson(self):
+        self.trail = None
+        self.completed_task = ""
+        self.save_button.configure(state="disabled")
+
     def begin_bind(self):
         if self.running:
             return
         self.stop.clear()
         self.running = True
-        self.target = None
+        self.target = self.app = None
+        self.clear_lesson()
 
         def tick(n):
             if self.stop.is_set():
@@ -115,7 +142,12 @@ class OperatorPanel:
                 try:
                     self.target = bind()
                     w = self.target
-                    self.bound.set(f"{w.executable} · PID {w.pid} · HWND {w.hwnd}")
+                    try:
+                        self.app = app_identity(w)
+                    except (OSError, Halt):
+                        self.app = None
+                    version = self.app.version if self.app and self.app.version else "版本未知，本次不学习"
+                    self.bound.set(f"{w.executable} · {version} · PID {w.pid} · HWND {w.hwnd}")
                     self.status.set("已绑定。可切回助手检查控件或开始任务。")
                 except (Halt, OSError) as exc:
                     self.bound.set(str(exc))
@@ -128,13 +160,23 @@ class OperatorPanel:
         goal = self.goal.get("1.0", "end-1c").strip()
         mode = list(MODES)[self.mode.current()]
         images = self.images.get()
-        window = self.target
+        window, app = self.target, self.app
+        embedding = None
+        extra = ""
         if not local:
             if not 1 <= len(goal) <= 1000:
                 self.status.set("请输入 1 至 1000 字的任务。")
                 return
             try:
                 endpoint = Endpoint.configured("ICT_VISION") if images else chat_endpoint()
+                if self.recall.get() and app and app.version:
+                    try:
+                        embedding = Endpoint.configured("ICT_EMBEDDING")
+                    except ValueError:
+                        extra = "\n未配置向量端点，本次跳过经验检索。"
+                    else:
+                        extra = (f"\n启用经验检索。相似匹配可能向 {embedding.base} 发送任务描述生成向量。"
+                                 "聊天模型可看到匹配的经验标题、选中经验的当前步骤提示及备注。")
             except ValueError as exc:
                 self.status.set(str(exc))
                 return
@@ -142,18 +184,21 @@ class OperatorPanel:
                 f"接收端 {endpoint.base}\n向模型发送任务描述、当前及后续界面的控件名称、类型、状态、"
                 "可用动作和必要的操作反馈。控件名称中可能有文件名或个人资料。"
                 "不会主动读取编辑框的值。请勿包含敏感内容。"
-                + ("\n若模型申请截图，会先展示图片供你确认。" if images else "\n本次不允许截图。")
+                + extra + ("\n若模型申请截图，会先展示图片供你确认。" if images else "\n本次不允许截图。")
                 + "\n\n确认后请切回绑定的目标窗口。", parent=self.window, default="no"):
                 return
+        self.clear_lesson()
         self.stop.clear()
         self.running = True
         self.status.set("请在 20 秒内切回目标窗口。")
+        learning = None
         self.log("开始本机检查。" if local else f"开始任务 · {MODES[mode]}")
 
         def stopped():
             return self.stop.is_set() or self.service.reviews.closed.is_set()
 
         def work():
+            nonlocal learning
             try:
                 adapter = Operator(window, stopped, self.events.put)
                 adapter.resume()
@@ -164,9 +209,16 @@ class OperatorPanel:
                     if view["private"] or view["limited"]:
                         lines.append("存在敏感项或列表不完整，禁止视觉补充。")
                     return Outcome("local", "\n".join(lines) or "无可读控件。", ())
+                if app and app.version:
+                    try:
+                        if app_identity(window) == app:
+                            store = configured_memory(self.service.memory_path, embedding) if embedding else None
+                            learning = Experience(app, store)
+                    except (Halt, OSError, ValueError, sqlite3.Error):
+                        self.events.put("经验不可用，本次仅按实时界面规划。")
                 return run(goal, adapter, lambda payload, frame: model_step(endpoint, payload, frame),
                            self.service.reviews.reviewer(endpoint), mode=mode, vision=images,
-                           stopped=stopped, report=self.events.put)
+                           stopped=stopped, report=self.events.put, experience=learning)
             except Exception as exc:
                 return Outcome("stopped", str(exc) if isinstance(exc, (Halt, OSError, ValueError))
                                else "任务未能继续，请核对当前窗口。", ())
@@ -176,6 +228,13 @@ class OperatorPanel:
             self.poll_remaining()
             title = TITLES.get(result.status, "本机控件 · 未发送")
             self.status.set(title)
+            if (learning and learning.finished and not stopped() and result.status in ("step", "done")):
+                if learning.records and not learning.reason:
+                    self.trail, self.completed_task = learning, goal
+                    self.save_button.configure(state="normal")
+                    self.log("若已确认目标达成，可在开始下一任务前保存本次操作经验。")
+                elif learning.reason:
+                    self.log("本次不生成经验。" + learning.reason)
             if result.image:
                 from io import BytesIO
                 from PIL import Image, ImageTk

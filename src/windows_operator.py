@@ -184,3 +184,43 @@ class Operator:
         else:
             self.worker(view=view, reply=reply)
         self.wait(.4)
+
+
+def file_version(path):
+    """Read the fixed VS_FIXEDFILEINFO numeric fields without running the application."""
+    lib = ct.WinDLL("version.dll")
+    size, read, query = lib.GetFileVersionInfoSizeW, lib.GetFileVersionInfoW, lib.VerQueryValueW
+    size.argtypes = [wt.LPCWSTR, ct.POINTER(wt.DWORD)]
+    size.restype = wt.DWORD
+    read.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ct.c_void_p]
+    read.restype = wt.BOOL
+    query.argtypes = [ct.c_void_p, wt.LPCWSTR, ct.POINTER(ct.c_void_p), ct.POINTER(wt.UINT)]
+    query.restype = wt.BOOL
+    length = size(path, ct.byref(wt.DWORD()))
+    if not 0 < length <= 16 * 1024 * 1024:
+        return ""
+    block = ct.create_string_buffer(length)
+    pointer, count = ct.c_void_p(), wt.UINT()
+    if not read(path, 0, length, block) or not query(block, "\\", ct.byref(pointer), ct.byref(count)):
+        return ""
+    if not pointer.value or count.value < 52:
+        return ""
+    fields = ct.cast(pointer, ct.POINTER(wt.DWORD))
+    if fields[0] != 0xFEEF04BD or not (fields[2] or fields[3]):
+        return ""
+    hi, lo = fields[2], fields[3]
+    return f"{hi >> 16}.{hi & 65535}.{lo >> 16}.{lo & 65535}"
+
+
+def app_identity(target):
+    from .desktop_experience import App, digest
+
+    windows = Windows()
+    path = windows.process_path(target)
+    if not path or windows.bind(target.hwnd) != target:
+        raise Halt("无法核对绑定窗口的程序身份。")
+    try:
+        version = file_version(path)
+    except (OSError, AttributeError):
+        version = ""
+    return App(target.executable, digest(os.path.normcase(os.path.abspath(path))), version)
