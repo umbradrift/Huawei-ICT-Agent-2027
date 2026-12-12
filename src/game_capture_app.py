@@ -16,6 +16,7 @@ from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
 from .cleanup_panel import CleanupPanel
 from .disk_panel import DiskPanel
+from .software_panel import SoftwarePanel, software_request
 from .disk_space import disk_request
 from .dps_panel import open_dps
 from .file_task_panel import open_file_task
@@ -149,6 +150,9 @@ class CaptureApp:
             else:
                 QuickPanel(self.chat.window, self.screenshot_panel, request, self.game_id)
             return True
+        if software_request(text):
+            SoftwarePanel(self.chat.window, self.screenshot_panel, text)
+            return True
         return self.cleanup.local_request(text)
 
     def tools_menu(self, parent):
@@ -163,6 +167,7 @@ class CaptureApp:
             ("全队 DPS", lambda: open_dps(target_owner(), self.screenshot_panel, self.game_id)),
             ("MOD 助手 · 批量安装", lambda: QuickPanel(target_owner(), self.screenshot_panel, game=self.game_id)),
             ("MOD 助手 · Minecraft", lambda: ModPanel(target_owner(), self.screenshot_panel)),
+            ("软件安装与管理", lambda: SoftwarePanel(target_owner(), self.screenshot_panel)),
             ("磁盘空间助手", lambda: DiskPanel(target_owner(), self.screenshot_panel)),
             ("文件助手", lambda: open_file_task(target_owner(), self.screenshot_panel)),
             ("内存清理参数", self.cleanup.edit),

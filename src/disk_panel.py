@@ -11,6 +11,7 @@ from .disk_advisor import PROMPT, advise
 from .disk_space import CATEGORIES, checked, scan, size
 from .disk_store import SpaceStore, protect_memory
 from .file_agent import windows_action
+from .software_inventory import SoftwareLog, attach_software
 
 
 def stamp(timestamp):
@@ -158,6 +159,9 @@ class DiskPanel:
                           progress=lambda n: setattr(self, "visited", n), exclude=self.store.path.parent)
             if memory:
                 protect_memory(report, self.service.memory_path)
+            db = self.store.path.with_name("software.sqlite3")
+            if report.clues and db.is_file():
+                attach_software(report, SoftwareLog(db))
             self.store.record(report)
             return report
 
