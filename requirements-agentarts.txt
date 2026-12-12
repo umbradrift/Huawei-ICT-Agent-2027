@@ -1,0 +1,2 @@
+# Separate runtime, not needed by the Windows application.
+agentarts-sdk==0.1.13
