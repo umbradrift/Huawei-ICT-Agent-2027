@@ -5,7 +5,9 @@ import sqlite3
 from queue import Empty, SimpleQueue
 from threading import Event
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
+from .everyday.software import guide, tutorial
+from .game_research_service import brave_search
 from tkinter.scrolledtext import ScrolledText
 
 from .desktop_forms import chat_endpoint
@@ -59,7 +61,8 @@ class OperatorPanel:
         self.save_button.pack(side="left", padx=4)
         self.button(line, "管理本机经验", self.history)
         line = self.row()
-        self.button(line, "仅本机查看控件", lambda: self.start(True))
+        self.button(line, "本机控件与引导", lambda: self.start(True))
+        self.button(line, "查软件教程", self.tutorial)
         self.button(line, "开始任务", lambda: self.start(False))
         self.button(line, "停止 · F8", self.cancel)
         self.status = tk.StringVar(w, "开始或确认动作后，请切回目标窗口。按 F8 停止后续步骤。")
@@ -84,6 +87,27 @@ class OperatorPanel:
         self.output.insert("end", text + "\n\n")
         self.output.see("end")
         self.output.configure(state="disabled")
+
+    def tutorial(self):
+        if not self.target or self.running or self.service.busy:
+            self.status.set("先绑定软件窗口，并等待上一次操作结束。")
+            return
+        hint, query = guide(self.target.executable, self.goal.get("1.0", "end"))
+        self.log(hint)
+        key = os.environ.get("ICT_BRAVE_SEARCH_KEY", "").strip()
+        if not key:
+            self.status.set("当前仅本机引导。联网查教程需要搜索和搜索审核配置。")
+            return
+        try:
+            audit = Endpoint.configured("ICT_SEARCH_AUDIT")
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        query = simpledialog.askstring("核对公开搜索词", "可追加功能名称。仅将此搜索词发给 Brave，"
+            f"结果发往 {audit.base} 审核。不要包含文件名和私人信息。", initialvalue=query, parent=self.window)
+        if query and 0 < len(query.strip()) <= 180:
+            self.service.submit(lambda: tutorial(query, lambda q: brave_search(q, key), audit.chat_text),
+                                lambda text: self.log("教程摘要 · 仅作参考\n" + text) if self.window.winfo_exists() else None)
 
     def cancel(self):
         self.stop.set()
@@ -209,6 +233,8 @@ class OperatorPanel:
                              for i, c in enumerate(view["controls"], 1)]
                     if view["private"] or view["limited"]:
                         lines.append("存在敏感项或列表不完整，禁止视觉补充。")
+                    elif not stopped():
+                        lines.insert(0, guide(window.executable, goal, view["controls"])[0])
                     return Outcome("local", "\n".join(lines) or "无可读控件。", ())
                 if app and app.version:
                     try:

@@ -7,6 +7,7 @@ import re
 import subprocess
 
 from .software_inventory import PROTECTED, clean
+from .everyday.software import install_location
 
 ACTIONS = {"install": "安装", "upgrade": "更新", "uninstall": "卸载"}
 RISKS = {
@@ -55,6 +56,8 @@ class Plan:
     current: str
     target: str
     details: str
+    location: str = ""
+    parent_id: tuple = ()
 
 
 def check_id(value):
@@ -135,7 +138,7 @@ class WinGet:
         raw = self._read("list", *check_id(pkg), allow_empty=True)
         return None if raw is None else table(raw, installed=True, exact=pkg)[0]
 
-    def _inspect(self, action, pkg, version):
+    def _inspect(self, action, pkg, version, parent=""):
         args = check_id(pkg)
         if action not in ACTIONS or (version and (action != "install" or len(version) > 80
                                                   or not re.fullmatch(VERSION, version))):
@@ -163,11 +166,14 @@ class WinGet:
             if header not in raw or not re.search(rf"(?m)[:：]\s*{re.escape(target)}\s*$", raw):
                 raise ValueError("软件详情与目标 ID 或版本不符。")
             details = raw[raw.index(header):].strip()
-        return Plan(action, item, current.version if current else "", target, details)
+        if parent and action != "install":
+            raise ValueError("仅新安装允许指定位置。")
+        location, identity = install_location(parent, pkg)
+        return Plan(action, item, current.version if current else "", target, details, location, identity)
 
-    def preview(self, action, pkg, version=""):
+    def preview(self, action, pkg, version="", *, parent=""):
         self.pending = None
-        self.pending = self._inspect(action, pkg, version)
+        self.pending = self._inspect(action, pkg, version, parent)
         return self.pending
 
     def apply(self, plan, *, confirmed=False):
@@ -178,7 +184,7 @@ class WinGet:
         subject = f"{pkg} {plan.target}"
         try:
             version = plan.target if plan.action == "install" else ""
-            if self._inspect(plan.action, pkg, version) != plan:
+            if self._inspect(plan.action, pkg, version, os.path.dirname(plan.location)) != plan:
                 raise ValueError("软件状态或安装详情已变化，请重新预览。")
         except Exception:
             self.log.audit(label, subject, "复核失败，未执行")
@@ -186,6 +192,8 @@ class WinGet:
         args = [plan.action, *check_id(pkg), "--version", plan.target, "--source", "winget", "--interactive"]
         if plan.action == "install":
             args.append("--no-upgrade")
+            if plan.location:
+                args.extend(["--location", plan.location])
         self.log.audit(label, subject, "已确认，准备启动")
         try:
             rc = self.runner.change(args)

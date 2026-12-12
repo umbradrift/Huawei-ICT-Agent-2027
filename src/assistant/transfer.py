@@ -1,4 +1,5 @@
 """User-scoped transfers, portable snapshots, data archives and game preferences."""
+from contextlib import contextmanager
 from hashlib import sha256
 from http.client import HTTPSConnection
 from io import BytesIO
@@ -67,6 +68,10 @@ def snapshot(ctx, kind):
 
 def restore(ctx):
     data, = inputs(ctx, {".zip"}, maximum=1).values()
+    return publish(ctx, unpack_backup(data), "已按备份清单恢复副本")
+
+
+def unpack_backup(data):
     bundle = unpack(data, remaining=LIMIT+1024*1024)
     if len(bundle.get("manifest.json", b"")) > 128*1024:
         raise ValueError("备份清单过大。")
@@ -82,7 +87,7 @@ def restore(ctx):
         out[name] = data
     if set(out) != set(meta["sha256"]):
         raise ValueError("备份不完整。")
-    return publish(ctx, out, "已按备份清单恢复副本")
+    return out
 
 
 def migrate(ctx):
@@ -144,14 +149,20 @@ def game_config(ctx, key, value):
     return publish(ctx, {"original/" + name: raw, "edited/" + name: edited}, "已生成原始配置与试调副本，尚未应用")
 
 
-def fetch(url, ctx):
-    """Connect to the validated numeric address, retaining the original TLS identity."""
+def checked_url(url):
     if not url.isascii() or any(ord(c) < 33 or ord(c) > 126 or c == "\\" for c in url):
         raise ValueError("只支持已编码的 HTTPS 地址。")
     parts = urlsplit(url)
     if (parts.scheme != "https" or parts.username is not None or not parts.hostname
             or parts.port not in (443, None) or parts.fragment or len(url) > 2048):
         raise ValueError("只支持标准 HTTPS 直链。")
+    return parts
+
+
+@contextmanager
+def connection(url, headers=None):
+    """Connect to the validated numeric address, retaining the original TLS identity."""
+    parts = checked_url(url)
     host = parts.hostname
     addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     for *_, address in addresses:
@@ -162,8 +173,16 @@ def fetch(url, ctx):
     raw = socket.create_connection((addresses[0][4][0], 443), timeout=12)
     try:
         conn.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-        conn.request("GET", (parts.path or "/") + ("?" + parts.query if parts.query else ""))
-        response = conn.getresponse()
+        conn.request("GET", (parts.path or "/") + ("?" + parts.query if parts.query else ""),
+                     headers=headers or {})
+        yield conn.getresponse()
+    finally:
+        conn.close()
+        raw.close()
+
+
+def fetch(url, ctx):
+    with connection(url) as response:
         if response.status != 200:
             raise ValueError("需要直接返回文件的链接，未跟随重定向。")
         data, end = bytearray(), monotonic()+90
@@ -178,9 +197,6 @@ def fetch(url, ctx):
         if not data or int(response.getheader("Content-Length", str(len(data)))) != len(data):
             raise ValueError("下载长度异常。")
         return bytes(data)
-    finally:
-        conn.close()
-        raw.close()
 
 
 def download(ctx):
