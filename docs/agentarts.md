@@ -17,3 +17,25 @@
 4. 需要用 SDK 时，按 IAM 指南为项目分配凭据，通过授权任务的秘密配置注入。按 [环境文档](environment.md#环境变量与密钥) 管理凭据。现阶段业务和模型尚未确定，可以先完成资格与资源检查。
 
 本次通过官方文档研究 SDK 和 API。当前工作环境直连华为云产品页、控制台及 SDK 文档探针返回 HTTP 403。实际华为云账户、公测资格、区域 Endpoint、认证和部署均未验证。
+
+## 任务规划运行时
+
+2026-12-12 已提供高代码入口 `src/assistant/runtime.py`。使用 [SDK 应用框架](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_038.html) 注册一次规划决策。桌面调用遵循[运行时接口](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_066.html) 的 API Key 入站方式。现阶段不支持 IAM 签名或 OAuth 自动换令牌。
+
+### 本机复现
+
+在单独的 Python 环境、仓库根目录执行以下命令。
+
+```bash
+python -m pip install -r requirements-agentarts.txt
+python -m unittest discover -s tests -p test_assistant_runtime.py
+```
+
+验证使用真实 agentarts-sdk 0.1.13 创建应用，由 Starlette TestClient 在进程内向 `/invocations` 提交协议 v1 请求，模型输出用测试替身。另用模拟 HTTP 传输检查桌面请求头、版本、错误与越权动作拒绝。无需云端凭据。该测试不覆盖公网、网关、云端计费或真实模型质量。
+
+### 分端配置
+
+1. 规划服务进程使用 `ICT_CHAT_BASE_URL`、`ICT_CHAT_MODEL`、`ICT_CHAT_API_KEY` 配置兼容的聊天模型。启动命令为 `python -m src.assistant.runtime`。仅在有入站访问控制的环境运行，SDK 应用本身不实现云网关鉴权。部署前排除本机数据库、环境文件、密钥和个人数据。
+2. 桌面进程设置 `ICT_PLANNER=agentarts`、控制台给出的完整 HTTPS 调用地址 `AGENTARTS_RUNTIME_ENDPOINT` 和 `AGENTARTS_RUNTIME_API_KEY`。地址路径形如 `/runtimes/{runtime_name}/invocations`，可选参数为 `endpoint`。请求使用 Bearer 鉴权，并将随机任务编号放入 `X-Hw-Agentarts-Session-Id`。不要把服务端模型密钥作为运行时调用密钥。
+3. 桌面端发送经用户预览的任务摘要和动态工具说明。规划服务只返回一个决定。原始文件、系统执行器和实际批准留在本机。客户端对返回结构、工具、参数和依赖重新校验。选择运行时后，失败会暂停，不会自动换其他供应方重发。恢复直接模式可设置 `ICT_PLANNER=direct`。
+4. 真实验收时用无隐私的测试任务走完检索、展开、规划、用户核对和总结。确认鉴权失败时暂停，拒绝过的操作不会被再次规划。记录区域、运行时版本和脱敏结果。当前因缺少授权的云运行时与真实模型配置，尚未执行此步。
