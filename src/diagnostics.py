@@ -194,7 +194,7 @@ def compare(previous, current):
     return changes or ["缺少两次都成功的可比指标。"]
 
 
-def collect(scope, reader, software_db=None, previous=None):
+def collect(scope, reader, software_db=None, previous=None, *, cancel=None):
     if previous and previous.scope != scope:
         raise ValueError("复查必须使用相同范围、程序和联网选项。")
     report = Report(scope)
@@ -206,6 +206,8 @@ def collect(scope, reader, software_db=None, previous=None):
     if "crash" in selected and software_db and software_db.is_file():
         selected.append("software")
     for key in selected:
+        if cancel and cancel():
+            break
         try:
             data = software_db if key == "software" else reader(key)
             item = CHECKS[key](report, data)

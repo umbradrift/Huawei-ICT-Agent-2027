@@ -4,7 +4,7 @@
 ## 项目目标
 发现人类使用计算机设备时仍然存在的交互缺陷，并通过智能体解决实际问题。
 
-开发方式：Vibe Coding。用户负责产品需求与验收，AI 负责工程实现。当前尚未选题，不预设技术栈。
+开发方式：Vibe Coding。用户负责产品需求与验收，AI 负责工程实现。当前原型为 Python 编写的 Windows 桌面助手，云端 AgentArts 接入待验证。
 
 ## 文档
 - [AI 开发规范](AGENTS.md)
@@ -12,6 +12,7 @@
 - [选题记录](docs/ideas.md)
 - [需求记录](docs/requirements.md)
 - [开发进度](docs/progress.md)
+- [电脑助手与跨模块联合排查](docs/computer-agent.md)
 - [桌面工具与启动方式](docs/desktop-workflows.md)
 - [磁盘空间助手](docs/disk-space.md)
 - [软件安装与管理](docs/software.md)
@@ -31,4 +32,4 @@ bash scripts/setup.sh
 bash scripts/doctor.sh
 ```
 
-手机可使用已发布的 Codex Cloud 环境。控制台关联和发布步骤见[环境文档](docs/environment.md#创建可重复使用的-codex-cloud-环境)。选题确定后再添加应用和运行依赖。Windows 专属行为以原生 Windows 验证结果为准。
+手机可使用已发布的 Codex Cloud 环境。控制台关联和发布步骤见[环境文档](docs/environment.md#创建可重复使用的-codex-cloud-环境)。桌面运行依赖见[启动说明](docs/desktop-workflows.md)。Windows 专属行为以原生 Windows 验证结果为准。

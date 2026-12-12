@@ -17,6 +17,8 @@ from .browser_panel import open_browser_task
 from .operator_panel import OperatorPanel
 from .desktop_operator import requested as operator_request
 from .cleanup_panel import CleanupPanel
+from .computer_agent import requested as computer_request
+from .computer_panel import ComputerPanel
 from .diagnostic_panel import DiagnosticPanel
 from .diagnostics import route as diagnostic_request
 from .disk_panel import DiskPanel
@@ -145,7 +147,18 @@ class CaptureApp:
         root.after(40, self.poll_events)
         root.after(250, self.update_overlay)
 
+    def open_specialist(self, owner, key, goal):
+        if key == "performance":
+            self.performance.open(self.capture_group or "未绑定", self.window)
+        else:
+            panel = {"health": DiagnosticPanel, "software": SoftwarePanel, "space": DiskPanel}[key]
+            panel(owner, self.screenshot_panel, goal)
+
     def local_request(self, text):
+        if computer_request(text):
+            goal = text[3:].strip() if text.lower().startswith("/pc") else text
+            ComputerPanel(self.chat.window, self, goal)
+            return True
         if operator_request(text):
             goal = text.strip()
             if goal.lower().startswith("/desktop"):
@@ -181,6 +194,7 @@ class CaptureApp:
         menu = tk.Menu(button, tearoff=False)
         target_owner = lambda: self.chat.window if self.chat.window and self.chat.window.winfo_viewable() else self.root
         actions = [
+            ("电脑助手 · 联合排查", lambda: ComputerPanel(target_owner(), self)),
             ("网页操作", lambda: open_browser_task(target_owner(), self.screenshot_panel)),
             ("游戏性能调优", lambda: self.performance.open(self.capture_group or "未绑定", self.window)),
             ("登记冷门游戏", lambda: self.research.register(self.register_game)),
