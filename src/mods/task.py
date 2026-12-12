@@ -135,7 +135,7 @@ class ModTask:
             self.parsed[key] = self.adapter.parse(blob)
         return self.parsed[key]
 
-    def preview(self, goals, *, exclude=(), disable=(), changes=()):
+    def preview(self, goals, *, exclude=(), disable=(), changes=(), review_plan=None):
         if self.published:
             raise ValueError("当前已有副本，请先归档或新建任务")
         snap = self.snapshot
@@ -207,6 +207,10 @@ class ModTask:
                       added=added, disabled=disabled, patches=patches, warnings=warnings,
                       bytes=snap.size + sum(a["size"] for a in added) - sum(
                           (self.adapter.home / k).stat().st_size for k in disabled))
+        if review_plan:
+            denied = review_plan(record)
+            if denied:
+                return denied
         self.paused = None
         self.plan = {**record, "revision": fingerprint(record)}
         self.log("preview", self.plan)

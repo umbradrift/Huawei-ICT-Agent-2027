@@ -22,7 +22,9 @@ _DESCRIBE = """element => {
     options: tag === "select" ?
       [...element.options].filter(option => !option.disabled && !option.parentElement?.disabled && option.label.length <= 80)
         .slice(0, 8).map(option => option.label) : [],
-    href: tag === "a" ? element.href : null };
+    href: tag === "a" ? element.href : null,
+    target: tag === "a" ? element.href :
+      (element.hasAttribute("formaction") ? element.formAction : element.form?.action) || "" };
 }"""
 
 
@@ -68,11 +70,13 @@ class PlaywrightBrowser:
             if len(view["controls"]) >= 25 or not handle.is_visible() or not handle.is_enabled():
                 handle.dispose()
                 continue
-            data = handle.evaluate(_DESCRIBE)
+            original = handle.evaluate(_DESCRIBE)
+            data = dict(original)
             href = data.pop("href")
             if href and not self.scope.allows(urljoin(self.page.url, href)):
                 handle.dispose()
                 continue
+            target = data.pop("target")
             if not data["options"]:
                 data.pop("options")
             identifier = f"{self.snapshot_number}-{len(view['controls']) + 1}"
@@ -80,13 +84,16 @@ class PlaywrightBrowser:
             if len(json.dumps(view, ensure_ascii=False)) + len(json.dumps(data, ensure_ascii=False)) > 14500:
                 handle.dispose()
                 continue
-            self.handles[identifier] = (handle, data)
+            self.handles[identifier] = (handle, original)
+            if target:
+                data["_target"] = target
             view["controls"].append(data)
         return view
 
     def _control(self, identifier, action):
         handle, info = self.handles[identifier]
-        if action not in info["actions"] or not handle.evaluate("element => element.isConnected"):
+        if (action not in info["actions"] or not handle.evaluate("element => element.isConnected")
+                or handle.evaluate(_DESCRIBE) != info):
             raise ValueError("网页控件已变化，请重新发起任务。")
         return handle
 

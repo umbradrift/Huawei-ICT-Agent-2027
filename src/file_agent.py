@@ -6,6 +6,8 @@ from pathlib import Path
 import stat
 from uuid import uuid4
 
+from .action_review import Gate
+
 
 DOCUMENT_SUFFIXES = frozenset({
     ".pdf", ".txt", ".md", ".csv", ".docx", ".xlsx", ".pptx",
@@ -182,13 +184,14 @@ FOLDER_TOOL_ARGUMENTS = {
 }
 
 
-def run_file_task(request, agent, decide, *, max_calls=8):
+def run_file_task(request, agent, decide, *, max_calls=8, review=None):
     """Run a bounded file task. decide(request, tools, history) returns a dict."""
     if type(max_calls) is not int or max_calls < 1:
         raise ValueError("Tool call budget must be positive")
     tools = dict(FILE_TOOL_ARGUMENTS)
     if agent.folder_draft is not None:
         tools.update(FOLDER_TOOL_ARGUMENTS)
+    gate = Gate(review)
     history = []
     for _ in range(max_calls + 1):
         decision = decide(request, deepcopy(tools), deepcopy(history))
@@ -201,7 +204,15 @@ def run_file_task(request, agent, decide, *, max_calls=8):
             break
         name = decision["tool"]
         try:
-            result = agent.call(name, decision["arguments"])
+            args = deepcopy(decision["arguments"])
+            draft = agent.folder_draft
+            if draft is not None and name in ("stage_file_moves", "stage_folder_rule"):
+                moves = draft.moves_for_rule(**args) if name == "stage_folder_rule" else args["moves"]
+                denied = gate.files(draft.preview()["root"], moves)
+                # Apply the exact expansion reviewed by the user, never re-run the rule.
+                result = denied or agent.call("stage_file_moves", {"moves": moves})
+            else:
+                result = agent.call(name, args)
         except (KeyError, TypeError, ValueError, OSError) as error:
             result = {"status": "error", "detail": str(error)}
         history.append({"tool": name, "result": result})

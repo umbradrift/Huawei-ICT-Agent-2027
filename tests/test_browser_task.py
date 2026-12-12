@@ -137,3 +137,59 @@ class BrowserTaskTests(unittest.TestCase):
             browser.page.get_by_text("写请求已阻止", exact=True).wait_for(timeout=5000)
         self.assertIn("37", result.answer)
         self.assertEqual(result.steps, 3)
+
+    def test_deny_keeps_page_and_excerpts_without_repeating_prompt(self):
+        browser = Mock()
+        browser.snapshot.side_effect = [
+            {"url": START, "text": "可用资料", "controls": [
+                {"id": str(n), "label": "继续", "actions": ["click"],
+                 "_target": "https://fixture.example.com/delete-account?key=private"}]}
+            for n in range(4)]
+        decide = Mock(side_effect=[dict(action="keep_excerpt", text="可用资料"),
+                                   dict(action="click", id="1"), dict(action="click", id="2"),
+                                   dict(action="answer", text="已停止")])
+        review = Mock(return_value=False)
+        result = run_browser_task(browser, self.scope, "查资料", decide, self.auditor, review=review)
+        self.assertEqual(result.answer, "已停止")
+        review.assert_called_once()
+        ctx = decide.call_args.args[0]
+        self.assertNotIn("private", str(ctx))
+        self.assertEqual(ctx["facts"][0]["text"], "可用资料")
+        self.assertIn("用户不同意", ctx["events"][-1])
+        browser.click.assert_not_called()
+        browser.open.assert_called_once_with(START)
+
+    def test_dangerous_text_only_in_page_does_not_prompt_but_filling_does(self):
+        browser = Mock()
+        browser.snapshot.return_value = {"url": START, "text": "删除账号",
+            "controls": [{"id": "a", "actions": ["fill"], "label": "输入"}]}
+        decide = Mock(side_effect=[dict(action="fill", id="a", text="地图"),
+                                   dict(action="fill", id="a", text="Remove-Item -Recurse"),
+                                   dict(action="answer", text="结束")])
+        review = Mock(return_value=False)
+        run_browser_task(browser, self.scope, "查资料", decide, self.auditor, review=review)
+        review.assert_called_once()
+        browser.fill.assert_called_once_with("a", "地图")
+
+    @unittest.skipUnless(os.environ.get("ICT_TEST_PLAYWRIGHT") == "1", "optional Chromium runtime")
+    def test_native_approval_cannot_transfer_to_changed_button(self):
+        html = """<meta charset="utf-8"><button onclick="this.textContent='clicked'">提交订单</button>"""
+        with launch_browser(self.scope) as browser:
+            browser.context.route(START, lambda route: route.fulfill(content_type="text/html", body=html))
+
+            def decide(ctx):
+                if ctx["events"]:
+                    return dict(action="answer", text=ctx["page"]["text"])
+                return dict(action="click", id=ctx["page"]["controls"][0]["id"])
+
+            def changed(ticket):
+                browser.page.locator("button").evaluate("e => e.textContent = 'changed'")
+                return True
+
+            with self.assertRaisesRegex(ValueError, "控件已变化"):
+                run_browser_task(browser, self.scope, "本地样例", decide, self.auditor, review=changed)
+            self.assertEqual(browser.page.locator("button").inner_text(), "changed")
+            approve = Mock(return_value=True)
+            result = run_browser_task(browser, self.scope, "本地样例", decide, self.auditor, review=approve)
+            approve.assert_called_once()
+            self.assertEqual(result.answer, "clicked")

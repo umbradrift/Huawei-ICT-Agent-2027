@@ -6,6 +6,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+from .review_panel import ReviewQueue
 from .memory_workflow import read_screenshot_evidence
 from .screenshot_assistant import Endpoint, ScreenshotAssistant, configured_memory
 
@@ -28,10 +29,12 @@ class ScreenshotPanel:
         self.library = library
         self.status = status
         self.memory_path = Path(os.environ.get("ICT_MEMORY_DB") or library.path.with_name("memory.sqlite3"))
+        self.reviews = ReviewQueue()
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.busy = False
 
     def close(self):
+        self.reviews.closed.set()
         self.worker.shutdown(wait=False, cancel_futures=True)
 
     def start_memory(self, game_id, capture_id):
@@ -125,6 +128,7 @@ class ScreenshotPanel:
         future = self.worker.submit(work)
 
         def finish():
+            self.reviews.poll(self.root)
             if not future.done():
                 self.root.after(80, finish)
                 return

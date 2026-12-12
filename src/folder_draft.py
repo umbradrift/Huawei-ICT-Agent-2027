@@ -114,7 +114,7 @@ class FolderDraft:
             db.execute("UPDATE draft SET steps=?, cursor=?", (json.dumps(steps[:cursor] + [batch]), cursor + 1))
         return self.preview()
 
-    def stage_rule(self, directory="", suffix="", destination=None, prefix="", replace=None):
+    def moves_for_rule(self, directory="", suffix="", destination=None, prefix="", replace=None):
         """Move by extension and rename with a prefix or literal substitution."""
         if replace is not None and (not isinstance(replace, list) or len(replace) != 2
                                     or not all(isinstance(value, str) for value in replace)
@@ -137,7 +137,10 @@ class FolderDraft:
             target = (PureWindowsPath(target_directory) / (name + source.suffix)).as_posix()
             if target != item["path"]:
                 moves.append({"source": item["path"], "target": target})
-        return self.stage_moves(moves)
+        return moves
+
+    def stage_rule(self, *args, **kwargs):
+        return self.stage_moves(self.moves_for_rule(*args, **kwargs))
 
     def step(self, direction):
         if direction not in (-1, 1):

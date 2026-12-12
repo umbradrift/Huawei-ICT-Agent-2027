@@ -26,10 +26,10 @@ class DesktopFileAgent(FileAgent):
         return super().call(action, {"candidate_id": candidate})
 
 
-def desktop_file_task(query, agent, decide, *, recall=None):
+def desktop_file_task(query, agent, decide, *, recall=None, review=None):
     if not isinstance(query, str) or not query.strip() or len(query) > 4000:
         raise ValueError("请输入 1 至 4000 字的文件任务。")
     evidence = recall(query) if recall else None
     return run_file_task(query, agent, lambda request, tools, history: decide(
         {"request": request, "memory_evidence": evidence, "tools": tools, "history": history},
-    ))
+    ), review=review)

@@ -3,6 +3,7 @@ import json
 import re
 from zipfile import ZipFile, ZIP_DEFLATED
 
+from ..action_review import Gate
 from .layouts import GAMES, INDEX, PIN
 from .sources import thunder_project
 
@@ -84,10 +85,11 @@ class Tools:
             return {"question": str(action["text"])[:400]}
         raise ValueError("未知操作或未授权；可使用已选本地包或已知编号")
 
-    def run(self, text, decide, limit=6):
+    def run(self, text, decide, limit=6, *, review=None):
         if not 1 <= len(text.strip()) <= 4000 or not 1 <= limit <= 8:
             raise ValueError("请输入安装需求")
         snapshot = self.batch.inventory()
+        gate = Gate(review)
         history = []
         for i in range(limit):
             payload = dict(request=text, game=self.batch.game, archives=[p.name for p in self.archives],
@@ -97,6 +99,15 @@ class Tools:
             action = decide(payload)
             try:
                 result = self.call(action)
+                if "revision" in result:
+                    # Hold the draft outside the deployable set for the whole review.
+                    revision = result["revision"]
+                    pending = self.batch.engine.pending.pop(revision)
+                    denied = gate.mods(action["tool"], result)
+                    if denied:
+                        history.append(denied)
+                        continue
+                    self.batch.engine.pending[revision] = pending
                 if action["tool"] != "search":
                     return result
                 history.append(result)

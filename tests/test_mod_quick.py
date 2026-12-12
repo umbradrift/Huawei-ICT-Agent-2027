@@ -88,7 +88,8 @@ class QuickTests(unittest.TestCase):
 
     def test_batch_one_call_and_cache(self):
         tools = Tools(self.host, candidates=[self.first, self.second], online=True)
-        plan = tools.run("添加两个", lambda _: dict(tool="install_mods", packages=[self.first, self.second]))
+        plan = tools.run("添加两个", lambda _: dict(tool="install_mods", packages=[self.first, self.second]),
+                         review=lambda _: True)
         self.assertEqual(len(plan["changes"]), 3)
         self.assertEqual(len(self.urls), 3)
         self.assertFalse((self.root / "BepInEx/plugins").exists())
@@ -393,3 +394,34 @@ class QuickTests(unittest.TestCase):
         self.host.apply(plan["revision"])
         self.assertEqual(config.read_text(), '{"changed":true}')
         self.assertFalse((config.parent / "manifest.json").exists())
+
+    def test_denied_dependency_dll_is_never_deployable(self):
+        tools = Tools(self.host, candidates=[self.first], online=True)
+        reviews = []
+
+        def review(ticket):
+            reviews.append(ticket)
+            self.assertFalse(self.host.engine.pending)
+            return False
+
+        def decide(context):
+            if not context["recent"]:
+                return dict(tool="install_mods", packages=[self.first])
+            self.assertEqual(context["recent"][0]["status"], "user_denied")
+            return dict(tool="check")
+
+        result = tools.run("添加模组", decide, review=review)
+        self.assertEqual(result["changed"], [])
+        self.assertEqual(len(reviews), 1)
+        self.assertIn("Lib.dll", reviews[0].local_details)
+        self.assertFalse(self.host.engine.pending)
+        self.assertFalse((self.root / "BepInEx/plugins").exists())
+
+    def test_uninstall_denied_does_not_change_inventory(self):
+        self.install()
+        before = self.host.inventory()
+        actions = iter([dict(tool="uninstall_mods", ids=["demo-alpha"]), dict(tool="ask", text="保留吗？")])
+        result = Tools(self.host).run("移除", lambda _: next(actions), review=lambda _: False)
+        self.assertEqual(result["question"], "保留吗？")
+        self.assertFalse(self.host.engine.pending)
+        self.assertEqual(self.host.inventory(), before)

@@ -63,7 +63,8 @@ def open_file_task(owner, services):
             )
             return result
 
-        answer = desktop_file_task(query, agent, decide, recall=remembered if embedding else None)
+        answer = desktop_file_task(query, agent, decide, recall=remembered if embedding else None,
+                                   review=services.reviews.reviewer(endpoint))
         return agent, folder, answer
 
     def finish(result):

@@ -225,7 +225,7 @@ class ModTests(unittest.TestCase):
                       {"tool": "preview", "args": {"goals": {"map": "missing"}}},
                       {"tool": "preview", "args": {"goals": {"map": None}}}])
         planner = Planner(t, self.audit)
-        plan = planner.run("安装地图", lambda _: next(steps))
+        plan = planner.run("安装地图", lambda _: next(steps), review=lambda _: True)
         self.assertEqual(len(plan["added"]), 2)
         self.assertFalse(t.published)
         self.assertIn("question", planner.run("中止", lambda _: {"tool": "shell"}, limit=1))
@@ -269,7 +269,7 @@ class ModTests(unittest.TestCase):
             Planner(t, self.audit).run("装地图", first)
         resumed = self.task(t.task)
         last = Mock(return_value={"tool": "preview", "args": {"goals": {"map": None}}})
-        self.assertEqual(len(Planner(resumed, self.audit).run("装地图", last)["added"]), 2)
+        self.assertEqual(len(Planner(resumed, self.audit).run("装地图", last, review=lambda _: True)["added"]), 2)
         self.assertEqual(last.call_args.args[0]["recent"][0]["tool"], "search")
         self.assertIsNone(self.task(t.task).paused)
 
@@ -345,3 +345,16 @@ class ModTests(unittest.TestCase):
         self.assertEqual(len(options), 1)
         self.assertEqual(options[0].edges, r.edges)
         self.assertEqual(client.download(options[0]), self.catalog.blobs["v2"])
+
+    def test_rejected_prism_plan_cannot_be_restored_as_approved_preview(self):
+        t = self.task()
+        steps = Mock(side_effect=[{"tool": "search", "args": {"text": "map"}},
+                                  {"tool": "preview", "args": {"goals": {"map": None}}},
+                                  {"tool": "ask", "args": {"text": "要换一个模组吗？"}}])
+        review = Mock(return_value=False)
+        result = Planner(t, self.audit).run("安装地图", steps, review=review)
+        self.assertIn("question", result)
+        self.assertIn("user_denied", steps.call_args.args[0]["recent"][-1]["result"])
+        self.assertEqual(review.call_args.args[0].count, 2)
+        self.assertIsNone(t.plan)
+        self.assertIsNone(self.task(t.task).plan)

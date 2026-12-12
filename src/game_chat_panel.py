@@ -136,7 +136,10 @@ class GameChatPanel:
                     review = browser_auditor(endpoint)
                 except ValueError:
                     pass
-            online = configured_online(self.source_catalog, self.manuals, endpoint, review) if review else None
+            online = configured_online(
+                self.source_catalog, self.manuals, endpoint, review,
+                action_review=self.screenshots.reviews.reviewer(endpoint),
+            ) if review else None
             assistant = GameConversation(self.catalog, self.manuals, self.screenshots.library,
                                          endpoint_model(endpoint), sources=self.source_catalog, online=online)
             source = assistant.attachment_source(game, group, evidence)

@@ -2,6 +2,7 @@
 import json
 import re
 
+from ..action_review import Gate
 from ..search_audit import AuditVerdict
 from .diagnostics import isolation_groups
 from .prism import bounded
@@ -39,7 +40,7 @@ class Planner:
             raise ValueError("无效配置编号")
         return self.configs[index]
 
-    def call(self, tool, args):
+    def call(self, tool, args, *, review_plan=None):
         task = self.task
         if tool == "list_mods":
             return page([(key, m["version"]) for key, m in self.mods.items()], **args)
@@ -79,18 +80,19 @@ class Planner:
             changes = [{"file": self.config_key(c["index"]), "field": c["field"], "value": c["value"]}
                        for c in args.get("changes", [])]
             return task.preview(args["goals"], exclude=args.get("exclude", []),
-                                disable=args.get("disable", []), changes=changes)
+                                disable=args.get("disable", []), changes=changes, review_plan=review_plan)
         if tool == "ask" and isinstance(args.get("text"), str) and args["text"].strip():
             return {"question": args["text"][:500]}
         raise ValueError("未授权或参数错误的工具")
 
-    def run(self, request, decide, *, evidence=None, previous=None, memory=None, limit=12):
+    def run(self, request, decide, *, evidence=None, previous=None, memory=None, limit=12, review=None):
         if not isinstance(request, str) or not 0 < len(request.strip()) <= 4000 or not 1 <= limit <= 16:
             raise ValueError("请求或轮数超出范围")
         if previous:
             self.known.update(previous["goals"])
         prefix = dict(request=request, runtime=self.task.snapshot.runtime, installed=len(self.mods),
                       prior=previous, diagnostic=evidence, memory=memory)
+        gate = Gate(review)
         history = []
         checkpoint = self.task.paused
         if checkpoint and checkpoint.get("request") == request and checkpoint.get("snapshot") == self.task.snapshot.revision:
@@ -107,7 +109,10 @@ class Planner:
             try:
                 if not isinstance(tool, str) or not isinstance(args, dict):
                     raise ValueError("请按工具格式返回")
-                result = self.call(tool, args)
+                result = self.call(tool, args, review_plan=gate.minecraft)
+                if isinstance(result, dict) and result.get("status") in ("user_denied", "review_unavailable"):
+                    history.append({"tool": tool, "result": json.dumps(result, ensure_ascii=False)})
+                    continue
             except OSError:
                 self.pause(request, history, "network")
                 raise

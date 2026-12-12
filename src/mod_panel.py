@@ -249,7 +249,8 @@ class ModPanel:
             evidence = observe(old) if old.published else None
             planner = Planner(task, SearchAuditAgent(reviewer.chat_text))
             return task, planner.run(text, lambda ctx: structured(endpoint, PROMPT, ctx),
-                                     evidence=evidence, previous=previous, memory=memory)
+                                     evidence=evidence, previous=previous, memory=memory,
+                                     review=self.service.reviews.reviewer(endpoint))
         self.submit(work, self.new_result)
 
     def apply(self):

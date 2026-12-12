@@ -65,7 +65,7 @@ def open_browser_task(owner, services):
             with launch_browser(scope) as browser:
                 return run_browser_task(browser, scope, data["task"],
                                         lambda payload: structured(endpoint, _BROWSER_INSTRUCTION, payload),
-                                        auditor)
+                                        auditor, review=services.reviews.reviewer(endpoint))
         except SearchAuditRejected:
             raise ValueError("网页审核未通过或审核服务不可用，网页内容已停止传入助手。") from None
 

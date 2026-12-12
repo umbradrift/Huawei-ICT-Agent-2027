@@ -212,7 +212,8 @@ class QuickPanel:
         candidates = re.findall(r"(?<![A-Za-z0-9_])[A-Za-z0-9_]+-[A-Za-z0-9_]+(?:-\d+\.\d+\.\d+)?", request)
         candidates += re.findall(r"https://thunderstore\.io/c/[\w-]+/p/\w+/\w+/(?:[\d.]+/)?", request)
         tools = Tools(self.batch, self.files, candidates, online=online, search=search)
-        self.run(lambda: tools.run(request, lambda context: structured(endpoint, GUIDE, context)))
+        self.run(lambda: tools.run(request, lambda context: structured(endpoint, GUIDE, context),
+                                   review=self.service.reviews.reviewer(endpoint)))
 
     def command(self, tool, ids=()):
         tools = Tools(self.batch)

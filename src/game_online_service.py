@@ -12,7 +12,7 @@ from .playwright_browser import launch_browser
 from .search_audit import SearchAuditAgent
 
 
-def configured_online(sources, manuals, endpoint, review):
+def configured_online(sources, manuals, endpoint, review, *, action_review=None):
     auditor = SearchAuditAgent(review.chat_text)
     key = os.environ.get("ICT_BRAVE_SEARCH_KEY", "").strip()
     search = (lambda query: brave_search(query, key)) if key else None
@@ -29,7 +29,7 @@ def configured_online(sources, manuals, endpoint, review):
         with launch_browser(scope) as browser:
             return run_browser_task(browser, scope, task,
                 lambda payload: structured(endpoint, _BROWSER_INSTRUCTION, payload),
-                auditor, max_steps=20, allowed_inputs=frozenset(inputs.values()))
+                auditor, max_steps=20, review=action_review, allowed_inputs=frozenset(inputs.values()))
 
     return GameOnline(sources, manuals, auditor, search=search,
                       browse=browse if find_spec("playwright") is not None else None)
