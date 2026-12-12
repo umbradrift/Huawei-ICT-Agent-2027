@@ -146,7 +146,11 @@ class SoftwareLog:
         db.execute("DELETE FROM changes WHERE id NOT IN (SELECT id FROM changes ORDER BY id DESC LIMIT 2000)")
 
     def history(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        return self.read_history(self.path)
+
+    @staticmethod
+    def read_history(path):
+        with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
             return db.execute("SELECT stamp,kind,target,result FROM changes ORDER BY id DESC LIMIT 200").fetchall()
 
 

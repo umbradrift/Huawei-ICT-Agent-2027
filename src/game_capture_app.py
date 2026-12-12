@@ -15,6 +15,8 @@ from tkinter import filedialog, messagebox, ttk
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
 from .cleanup_panel import CleanupPanel
+from .diagnostic_panel import DiagnosticPanel
+from .diagnostics import route as diagnostic_request
 from .disk_panel import DiskPanel
 from .software_panel import SoftwarePanel, software_request
 from .disk_space import disk_request
@@ -140,6 +142,9 @@ class CaptureApp:
         root.after(250, self.update_overlay)
 
     def local_request(self, text):
+        if diagnostic_request(text):
+            DiagnosticPanel(self.chat.window, self.screenshot_panel, text)
+            return True
         if disk_request(text):
             DiskPanel(self.chat.window, self.screenshot_panel, text)
             return True
@@ -167,6 +172,7 @@ class CaptureApp:
             ("全队 DPS", lambda: open_dps(target_owner(), self.screenshot_panel, self.game_id)),
             ("MOD 助手 · 批量安装", lambda: QuickPanel(target_owner(), self.screenshot_panel, game=self.game_id)),
             ("MOD 助手 · Minecraft", lambda: ModPanel(target_owner(), self.screenshot_panel)),
+            ("电脑故障诊断", lambda: DiagnosticPanel(target_owner(), self.screenshot_panel)),
             ("软件安装与管理", lambda: SoftwarePanel(target_owner(), self.screenshot_panel)),
             ("磁盘空间助手", lambda: DiskPanel(target_owner(), self.screenshot_panel)),
             ("文件助手", lambda: open_file_task(target_owner(), self.screenshot_panel)),
