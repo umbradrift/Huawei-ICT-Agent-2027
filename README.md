@@ -14,6 +14,7 @@
 - [开发进度](docs/progress.md)
 - [通用任务中心、长期记忆与十八类能力](docs/assistant.md)
 - [常用工具第一批（01–10）与 Windows 验收步骤](docs/everyday.md)
+- [办公与学习第二批（11–20）与 Windows 验收步骤](docs/study.md)
 - [电脑助手与跨模块联合排查](docs/computer-agent.md)
 - [桌面工具与启动方式](docs/desktop-workflows.md)
 - [磁盘空间助手](docs/disk-space.md)

@@ -15,6 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
 from .everyday.panels import Maintenance, DevicePanel, Finder, QueuePanel, CheckupPanel, requested as daily_request
+from .study import TOOLS as STUDY_TOOLS, requested as study_request
 from .assistant.panel import TaskCenter, requested as task_request
 from .assistant.knowledge import Knowledge
 from .operator_panel import OperatorPanel
@@ -161,6 +162,9 @@ class CaptureApp:
 
     def open_task_panel(self, owner, key, goal):
         service = self.screenshot_panel
+        if key in STUDY_TOOLS:
+            from .study.panel import StudyPanel
+            return StudyPanel(owner, service, key)
         handlers = {
             "repair": lambda: Maintenance(owner, service, key, goal),
             "residue": lambda: Maintenance(owner, service, key),
@@ -199,7 +203,7 @@ class CaptureApp:
             goal = text[3:].strip() if text.lower().startswith("/pc") else text
             ComputerPanel(self.chat.window, self, goal)
             return True
-        key = daily_request(text)
+        key = study_request(text) or daily_request(text)
         if key:
             self.open_task_panel(self.chat.window, key, text)
             return True
@@ -245,6 +249,10 @@ class CaptureApp:
         ]:
             daily.add_command(label=name, command=lambda k=key: self.open_task_panel(target_owner(), k, ""))
         menu.add_cascade(label="常用工具", menu=daily)
+        study = tk.Menu(menu, tearoff=False)
+        for key, (name, _) in STUDY_TOOLS.items():
+            study.add_command(label=name, command=lambda k=key: self.open_task_panel(target_owner(), k, ""))
+        menu.add_cascade(label="办公与学习", menu=study)
         actions = [
             ("通用助手 · 任务中心", lambda: TaskCenter(target_owner(), self)),
             ("记忆与经验", lambda: Knowledge(target_owner(), self.screenshot_panel)),
