@@ -1,4 +1,4 @@
-"""Bounded Windows probes. Only the fixed optional web probe sends a test request."""
+"""Bounded Windows probes. Optional network probes use one fixed destination."""
 import json
 import os
 from pathlib import Path
@@ -43,6 +43,30 @@ Get-CimInstance -ClassName Win32_PnPEntity -Filter 'ConfigManagerErrorCode > 0' 
         [pscustomobject]@{name=[string]$_.Name; kind=[string]$_.PNPClass;
             code=[int]$_.ConfigManagerErrorCode}
     }
+""",
+    "hardware": r"""
+$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+$ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+$gpus = @(Get-CimInstance Win32_VideoController | Select-Object -First 8 | ForEach-Object { [string]$_.Name })
+[pscustomobject]@{cpu=[string]$cpu; gpu=$gpus; ram=[long]$ram}
+""",
+    "apps": r"""
+Get-StartApps | Select-Object -First 1500 | ForEach-Object {
+    [pscustomobject]@{name=[string]$_.Name; id=[string]$_.AppID}
+}
+""",
+    "echo": r"""
+$ping = [System.Net.NetworkInformation.Ping]::new()
+try {
+    1..3 | ForEach-Object {
+        $ms = -1
+        try {
+            $reply = $ping.Send('www.microsoft.com', 1200)
+            if ($reply.Status -eq 'Success') { $ms = [long]$reply.RoundtripTime }
+        } catch {}
+        [pscustomobject]@{ms=$ms}
+    }
+} finally { $ping.Dispose() }
 """,
     "web": r"""
 $dns = $false
