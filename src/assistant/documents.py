@@ -114,6 +114,11 @@ def ocr(ctx, language):
 def transcode(ctx, action):
     exts = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".wav", ".mp3", ".m4a", ".flac"}
     (name, data), = inputs(ctx, exts, maximum=1).items()
+    fmt, result = encode_media(ctx, name, data, action)
+    return publish(ctx, {fmt: result}, "已转换媒体")
+
+
+def encode_media(ctx, name, data, action):
     fmt, options = {
         "audio": ("track.mp3", ["-vn", "-c:a", "libmp3lame", "-b:a", "160k"]),
         "video": ("compressed.mp4", ["-c:v", "libx264", "-preset", "fast", "-crf", "26", "-c:a", "aac"]),
@@ -147,7 +152,7 @@ def transcode(ctx, action):
                 proc.wait()
         if not 0 < target.stat().st_size <= LIMIT:
             raise ValueError("输出为空或过大。")
-        return publish(ctx, {fmt: target.read_bytes()}, "已转换媒体")
+        return fmt, target.read_bytes()
 
 
 def understand(ctx):

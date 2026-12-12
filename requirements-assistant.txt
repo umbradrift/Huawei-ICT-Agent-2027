@@ -6,3 +6,7 @@ defusedxml>=0.7,<1
 pycaw==20260927 ; sys_platform == "win32"
 sounddevice==0.5.6 ; sys_platform == "win32"
 Send2Trash>=1.8.3,<3 ; sys_platform == "win32"
+# Local Office editing and on-demand PDF OCR
+python-docx>=1.2,<2
+python-pptx>=1.0.2,<2
+pypdfium2>=4.30,<6
