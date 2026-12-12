@@ -49,6 +49,7 @@ class DiagnosticPanel:
         self.button(actions, "原范围复查", lambda: self.start(True))
         self.button(actions, "请 AI 分析", self.ai)
         self.button(actions, "查看以往诊断", self.history)
+        self.button(actions, "修复与恢复", self.repair)
         self.note = tk.StringVar(w, "程序名示例 example.exe。未勾选联网测试时只读本机信息。")
         ttk.Label(w, textvariable=self.note, wraplength=740, padding=(12, 4)).pack(anchor="w")
         bottom = self.row("bottom")
@@ -152,7 +153,8 @@ class DiagnosticPanel:
             self.symptom = question
             if not retest:
                 self.outcome.delete(0, "end")
-            self.display(report.render())
+            from .everyday.software import repair_plan
+            self.display(report.render()+"\n\n建议先尝试一项\n"+repair_plan(report))
             self.note.set("报告已生成。请按症状核对线索，手动尝试一个调整后再复查。")
         self.run(lambda: collect(scope, probe, self.db, previous), done)
 
@@ -182,6 +184,10 @@ class DiagnosticPanel:
     def explain(self, text):
         self.note.set("AI 已给出建议，没有执行系统操作。")
         self.service.show_text("故障分析 · 仅供核对", text, parent=self.window)
+
+    def repair(self):
+        from .everyday.panels import Maintenance
+        Maintenance(self.window, self.service, "repair", self.question.get())
 
     def history(self):
         try:

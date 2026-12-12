@@ -1,5 +1,6 @@
 """Adapters to the existing read-only services and interactive specialists."""
 from .catalog import Catalog, Tool, Output
+from ..everyday.checkup import checkup
 from .. import computer_agent, windows_settings
 from ..file_agent import FileAgent
 from ..game_manuals import read_graphics_manual
@@ -83,10 +84,17 @@ def graphics(ctx, topic):
 PANELS = {
     "file_manager": ("files", "整理文件与版本对比", "桌面整理 分类 重命名 移动 搜正文 查重 撤销"),
     "disk_manager": ("files", "磁盘清理与迁出", "空间 清理 缓存 C盘 腾出"),
-    "install": ("apps", "软件安装更新与卸载", "安装软件 winget 升级 软件管理 卸载"),
+    "install": ("apps", "软件安装更新与卸载", "安装软件 winget 升级 软件管理 卸载 运行库 安装路径"),
+    "repair": ("system", "软件故障修复与恢复", "故障修复 重置配置 软件打不开 闪退"),
+    "residue": ("apps", "检查卸载残留", "卸载残留 缓存 暂存 清理残留"),
+    "recover": ("files", "找回误删或未保存文件", "文件找回 自动保存 回收站 恢复误删 备份"),
+    "queue": ("files", "下载队列与续传", "批量下载 暂停下载 断点续传 下载管理"),
+    "peripherals": ("system", "外设与打印队列", "外设 打印机 蓝牙 键盘 鼠标 摄像头 设备配对"),
+    "screens": ("apps", "多显示器与窗口布局", "分辨率 刷新率 主屏 副屏 双屏 多显示器 缩放"),
+    "audio": ("system", "应用音量与麦克风测试", "耳机 声音 音频 混音器 音量 麦克风 没声音"),
     "settings": ("system", "修改 Windows 设置", "合盖 睡眠 熄屏 开机启动 蓝牙 声音 免打扰"),
     "diagnose": ("system", "专项故障复查", "闪退 崩溃 无法启动 诊断 网络 故障"),
-    "operate": ("work", "单窗口桌面操作", "操作窗口 点击 控件 截屏 操作经验 界面"),
+    "operate": ("work", "软件使用引导与单窗口操作", "操作窗口 点击 控件 截屏 操作经验 界面 软件教程 怎么用"),
     "browser": ("work", "网页操作与摘录", "网页 查网站 浏览器 翻页 搜索"),
     "tune": ("game", "采集与调优游戏性能", "游戏卡顿 掉帧 低帧 优化 复测 帧率"),
     "mods": ("game", "跨游戏 MOD 管理", "模组 装mod 批量安装 前置 依赖 回滚"),
@@ -101,6 +109,9 @@ PANELS = {
 
 def build():
     catalog = Catalog()
+    catalog.add(Tool("checkup", "system", "电脑综合体检", "整机体检 电脑体检 健康报告 启动项 负载",
+                     "read", "none", "异常线索、缺失项目和指标变化",
+                     help="仅本机读取，保留最近 20 次数值指标用于对比。"), checkup)
     for key, group, title, aliases in [
         ("health", "system", "系统健康检查", "电脑卡顿 系统负载 崩溃 闪退 故障"),
         ("space", "files", "目录与磁盘占用统计", "空间不够 C盘 盘满 大文件 空间 占用 快满"),

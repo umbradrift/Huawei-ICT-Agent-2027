@@ -2,10 +2,11 @@
 from datetime import datetime
 import os
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox, filedialog, ttk
+from .everyday.software import prerequisites, capacity
 
 from .desktop_forms import chat_endpoint, structured
-from .software_advisor import PROMPT, advise, software_request
+from .software_advisor import PROMPT, advise
 from .software_inventory import SoftwareLog, inventory, observations
 from .software_packages import ACTIONS, RISKS, WinGet
 
@@ -27,6 +28,9 @@ class SoftwarePanel:
         self.button(top, "同类和新增", self.compare)
         self.button(top, "变更记录", self.history)
         self.button(top, "系统应用设置", self.settings)
+        self.button(top, "查残留", self.residue)
+        self.button(top, "运行库检查", lambda: self.run("核对运行库…", prerequisites,
+                                                 lambda text: self.show("运行库登记", text)))
         self.tabs = ttk.Notebook(w)
         self.tabs.pack(fill="both", expand=True, padx=12)
         local, catalog = ttk.Frame(self.tabs), ttk.Frame(self.tabs)
@@ -53,6 +57,8 @@ class SoftwarePanel:
         ttk.Label(line, text="新安装版本（留空取当前版）").pack(side="left")
         self.version = ttk.Entry(line, width=16)
         self.version.pack(side="left", padx=4)
+        self.custom = tk.BooleanVar(w, False)
+        ttk.Checkbutton(line, text="选安装位置", variable=self.custom).pack(side="left")
         for key, label in ACTIONS.items():
             self.button(line, "预览" + label, lambda k=key: self.preview(k))
         self.catalog = self.table(catalog, [("名称", 245), ("精确 ID", 315), ("查询版本", 150), ("可更新到", 140)])
@@ -163,6 +169,12 @@ class SoftwarePanel:
             f"{datetime.fromtimestamp(stamp):%Y-%m-%d %H:%M}  {kind}  {item}\n{result}"
             for stamp, kind, item, result in self.log.history()) or "还没有变更记录。")
 
+    def residue(self):
+        from .everyday.panels import Maintenance
+        selected = self.selected()
+        name = selected[0].name if len(selected) == 1 else ""
+        Maintenance(self.window, self.service, "residue", name)
+
     def settings(self):
         if os.name == "nt":
             try:
@@ -218,15 +230,33 @@ class SoftwarePanel:
         if not item:
             return
         version = self.version.get().strip() if action == "install" and not advice else ""
-        self.run("核对来源、安装状态和目标版本…", lambda: self.client.preview(action, item.id, version),
-                 lambda plan: self.review(plan, advice))
+        parent = ""
+        if action == "install" and self.custom.get():
+            parent = filedialog.askdirectory(parent=self.window, title="选择安装父目录，将追加软件 ID", mustexist=True)
+            if not parent:
+                return
 
-    def review(self, plan, advice):
+        def prepare():
+            plan = self.client.preview(action, item.id, version, parent=parent)
+            text = ""
+            if action == "install":
+                text = capacity(plan.location)
+                try:
+                    text += "\n" + prerequisites(plan.details)
+                except OSError:
+                    text += "\n无法读取本机运行库。"
+            return plan, text
+
+        self.run("核对来源、安装状态和目标版本…", prepare, lambda result: self.review(result[0], advice, result[1]))
+
+    def review(self, plan, advice, preflight=""):
         label = ACTIONS[plan.action]
         item = plan.package
         summary = (f"{label}  {item.name}\nID  {item.id} · winget\n"
                    f"当前  {plan.current or '未列出'}   目标  {'移除' if plan.action == 'uninstall' else plan.target}\n"
                    f"{RISKS[plan.action]}\n请检查名称、版本和来源，系统弹窗由你决定。")
+        if preflight:
+            summary += "\n\n" + preflight
         if advice:
             summary += "\n\nAI 建议（仅供参考）\n" + advice
         dialog = self.show("确认前预览 · " + label, summary + "\n\n软件源信息\n" + (plan.details or "按已装 ID 与版本卸载。"))

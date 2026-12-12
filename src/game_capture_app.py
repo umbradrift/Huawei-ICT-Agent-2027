@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
+from .everyday.panels import Maintenance, DevicePanel, Finder, QueuePanel, CheckupPanel, requested as daily_request
 from .assistant.panel import TaskCenter, requested as task_request
 from .assistant.knowledge import Knowledge
 from .operator_panel import OperatorPanel
@@ -24,7 +25,8 @@ from .computer_panel import ComputerPanel
 from .diagnostic_panel import DiagnosticPanel
 from .diagnostics import route as diagnostic_request
 from .disk_panel import DiskPanel
-from .software_panel import SoftwarePanel, software_request
+from .software_panel import SoftwarePanel
+from .software_advisor import software_request
 from .settings_panel import SettingsPanel
 from .settings_workflow import route as settings_request
 from .disk_space import disk_request
@@ -160,6 +162,14 @@ class CaptureApp:
     def open_task_panel(self, owner, key, goal):
         service = self.screenshot_panel
         handlers = {
+            "repair": lambda: Maintenance(owner, service, key, goal),
+            "residue": lambda: Maintenance(owner, service, key),
+            "recover": lambda: Finder(owner, service),
+            "queue": lambda: QueuePanel(owner, service),
+            "peripherals": lambda: DevicePanel(owner, service, key),
+            "screens": lambda: DevicePanel(owner, service, key),
+            "audio": lambda: DevicePanel(owner, service, key),
+            "checkup": lambda: CheckupPanel(owner, service),
             "file_manager": lambda: open_file_task(owner, service, goal),
             "disk_manager": lambda: DiskPanel(owner, service, goal),
             "install": lambda: SoftwarePanel(owner, service, goal),
@@ -188,6 +198,10 @@ class CaptureApp:
         if computer_request(text):
             goal = text[3:].strip() if text.lower().startswith("/pc") else text
             ComputerPanel(self.chat.window, self, goal)
+            return True
+        key = daily_request(text)
+        if key:
+            self.open_task_panel(self.chat.window, key, text)
             return True
         if operator_request(text):
             goal = text.strip()
@@ -223,6 +237,14 @@ class CaptureApp:
         button = ttk.Menubutton(parent, text="工具")
         menu = tk.Menu(button, tearoff=False)
         target_owner = lambda: self.chat.window if self.chat.window and self.chat.window.winfo_viewable() else self.root
+        daily = tk.Menu(menu, tearoff=False)
+        for key, name in [
+            ("operate", "软件使用引导"), ("repair", "故障修复与恢复"), ("install", "安装预检与软件管理"),
+            ("residue", "卸载残留"), ("recover", "文件找回"), ("queue", "下载管理"),
+            ("peripherals", "外设管理"), ("screens", "多显示器"), ("audio", "音频管理"), ("checkup", "电脑体检"),
+        ]:
+            daily.add_command(label=name, command=lambda k=key: self.open_task_panel(target_owner(), k, ""))
+        menu.add_cascade(label="常用工具", menu=daily)
         actions = [
             ("通用助手 · 任务中心", lambda: TaskCenter(target_owner(), self)),
             ("记忆与经验", lambda: Knowledge(target_owner(), self.screenshot_panel)),
