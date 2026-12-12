@@ -22,6 +22,7 @@ from .game_conversation import GameCatalog
 from .game_manuals import GameManuals
 from .memory_workflow import ScreenshotEvidence
 from .mod_panel import ModPanel, mod_request
+from .mod_quick_panel import QuickPanel
 from .performance_panel import PerformancePanel
 from .research_panel import ResearchPanel
 from .screenshot_panel import ScreenshotPanel, export_capture
@@ -136,8 +137,12 @@ class CaptureApp:
         root.after(250, self.update_overlay)
 
     def local_request(self, text):
-        if text.lower().startswith("/mod ") or (self.game_id == "minecraft" and mod_request(text)):
-            ModPanel(self.chat.window, self.screenshot_panel, text.removeprefix("/mod ").strip())
+        if text.lower().startswith(("/mod ", "/mods ")) or mod_request(text):
+            request = text.split(" ", 1)[1] if text.lower().startswith(("/mod ", "/mods ")) else text
+            if self.game_id == "minecraft":
+                ModPanel(self.chat.window, self.screenshot_panel, request)
+            else:
+                QuickPanel(self.chat.window, self.screenshot_panel, request, self.game_id)
             return True
         return self.cleanup.local_request(text)
 
@@ -151,6 +156,7 @@ class CaptureApp:
             ("登记冷门游戏", lambda: self.research.register(self.register_game)),
             ("研究缺失手册", lambda: self.research.ask_missing(self.identity, retry=True)),
             ("全队 DPS", lambda: open_dps(target_owner(), self.screenshot_panel, self.game_id)),
+            ("MOD 助手 · 批量安装", lambda: QuickPanel(target_owner(), self.screenshot_panel, game=self.game_id)),
             ("MOD 助手 · Minecraft", lambda: ModPanel(target_owner(), self.screenshot_panel)),
             ("文件助手", lambda: open_file_task(target_owner(), self.screenshot_panel)),
             ("内存清理参数", self.cleanup.edit),

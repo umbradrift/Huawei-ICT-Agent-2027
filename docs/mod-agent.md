@@ -1,4 +1,6 @@
-# MOD 助手 · 首版使用与验收
+# Minecraft MOD 助手 · 使用与验收
+
+其他游戏请看[多游戏批量安装与回滚](mod-batch.md)。下面仅介绍 Prism 实例。
 
 在 Windows 运行 `python -m src.game_capture_app`，从「工具 → MOD 助手 · Minecraft」进入。也可以在游戏对话输入 `/mod 帮我装一个小地图`。选中 Minecraft 时，部分明确的安装、冲突排查请求会直接打开面板。整个模块沿用现有桌面环境，无新增第三方 Python 依赖。
 
