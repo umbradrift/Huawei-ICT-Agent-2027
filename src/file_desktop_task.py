@@ -3,11 +3,12 @@ from .file_agent import FileAgent, run_file_task
 
 
 class DesktopFileAgent(FileAgent):
-    def __init__(self, roots, *, folder_draft=None, desktop_action=None):
+    def __init__(self, roots, *, folder_draft=None, desktop_action=None, content=False, embed=None):
         if desktop_action is None:
-            super().__init__(roots, folder_draft=folder_draft)
+            super().__init__(roots, folder_draft=folder_draft, content=content, embed=embed)
         else:
-            super().__init__(roots, desktop_action, folder_draft=folder_draft)
+            super().__init__(roots, desktop_action, folder_draft=folder_draft, content=content, embed=embed)
+        self.archive_plan = None
         self.proposed_action = None
 
     def call(self, tool_name, arguments):

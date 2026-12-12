@@ -94,7 +94,7 @@ class Gate:
         return {"status": status, "action": action,
                 "message": f"{message}（{action}），本步未执行。保留此前进度，换用其他方案或询问用户，不要重复或绕过。" + extra}
 
-    def files(self, root, moves):
+    def files(self, root, moves, *, action="文件移动或改名草稿"):
         warnings = []
         if len(moves) >= 50:
             warnings.append("一次改动至少 50 个文件，可能打乱原来的目录或引用。")
@@ -104,7 +104,7 @@ class Gate:
                 if CODE.search(path) or SYSTEM.search(path):
                     warnings.append("涉及程序、脚本、快捷方式或系统目录，可能改变软件启动行为。")
                 warnings.extend(command_warnings(move[key]))
-        return self.check("文件移动或改名草稿", {"root": str(root), "moves": moves}, warnings, len(moves))
+        return self.check(action, {"root": str(root), "moves": moves}, warnings, len(moves))
 
     def minecraft(self, plan):
         added = [a["file"] for a in plan["added"]]

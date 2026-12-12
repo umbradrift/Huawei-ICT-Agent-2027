@@ -27,8 +27,8 @@ def _checked_path(root, path):
     for part in ("", *relative.parts):
         current = current / part
         info = current.lstat()
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-            raise PermissionError("Links and reparse points are outside this tool's supported scope")
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & (0x400 | 0x1000 | 0x40000 | 0x400000):
+            raise PermissionError("Links, reparse points and offline placeholders are outside this tool's supported scope")
     if not current.resolve(strict=True).is_relative_to(root):
         raise PermissionError("Path left the authorized root")
     return info
@@ -67,70 +67,40 @@ def windows_action(action, path):
 class FileAgent:
     """A short-lived tool session. Only the host configures search roots."""
 
-    def __init__(self, roots, desktop_action=windows_action, *, folder_draft=None):
+    def __init__(self, roots, desktop_action=windows_action, *, folder_draft=None, content=False, embed=None):
         self.roots = {key: Path(path).resolve(strict=True) for key, path in roots.items()}
         if any(not path.is_dir() for path in self.roots.values()):
             raise ValueError("Each search root must be a directory")
         self.desktop_action = desktop_action
         self.candidates = {}
         self.folder_draft = folder_draft
+        from .file_insights import Insights
+        self.insights = Insights(self, embed) if content else None
 
     def list_search_roots(self):
         return [{"id": key, "path": str(path)} for key, path in self.roots.items()]
 
-    def search_files(self, root_id, name, *, limit=20):
-        if not isinstance(name, str) or not name.strip() or any(c in name for c in "/\\\0"):
-            raise ValueError("Expected a file name or a substring")
+    def register(self, root, path, info):
+        candidate_id = uuid4().hex
+        self.candidates[candidate_id] = (root, path, _identity(info))
+        return self._details(candidate_id, path, info)
+
+    def search_files(self, root_id, name="", *, limit=20, suffix="", since=None, until=None):
+        from .file_insights import by_name
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Limit must be between 1 and 100")
         root = self.roots[root_id]
-        needle = name.strip().casefold()
-        matches = []
         errors = []
-        def note_error(error):
-            if len(errors) < 10:
-                errors.append(str(error))
-
-        remaining = 50_000
-        for folder, dirs, files in os.walk(root, followlinks=False, onerror=note_error):
-            parent = Path(folder)
-            remaining -= 1 + len(dirs) + len(files)
-            if remaining < 0:
-                note_error("Search reached the directory entry budget; narrow the search root")
-                break
-            dirs.sort()
-            allowed = []
-            for entry in dirs:
-                try:
-                    _checked_path(root, parent / entry)
-                except OSError as error:
-                    note_error(error)
-                else:
-                    allowed.append(entry)
-            dirs[:] = allowed
-            for entry in files:
-                folded = entry.casefold()
-                if needle not in folded:
-                    continue
-                path = parent / entry
-                try:
-                    info = _checked_path(root, path)
-                except OSError as error:
-                    note_error(error)
-                    continue
-                if stat.S_ISREG(info.st_mode):
-                    matches.append((folded != needle, str(path).casefold(), path, info))
-        results = []
-        for _, _, path, info in sorted(matches)[:limit]:
-            candidate_id = uuid4().hex
-            self.candidates[candidate_id] = (root, path, _identity(info))
-            results.append(self._details(candidate_id, path, info))
-        return {"files": results, "total_matches": len(matches),
+        rows = sorted(by_name(root, name, suffix, since, until, errors),
+                      key=lambda r: (r[0].name.casefold() != name.strip().casefold(), -r[1].st_mtime_ns,
+                                     str(r[0]).casefold()))
+        return {"files": [self.register(root, p, i) for p, i in rows[:limit]], "total_matches": len(rows),
                 "partial": bool(errors), "errors": errors}
 
     @staticmethod
     def _details(candidate_id, path, info):
-        return {"id": candidate_id, "name": path.name, "path": str(path),
+        from .file_insights import modified
+        return {"modified": modified(info), "id": candidate_id, "name": path.name, "path": str(path),
                 "size": info.st_size, "modified_ns": info.st_mtime_ns}
 
     def _resolve_candidate(self, candidate_id):
@@ -160,6 +130,9 @@ class FileAgent:
         """Dispatch one typed model tool call without accepting shell commands."""
         if self.folder_draft is not None and tool_name in FOLDER_TOOL_ARGUMENTS:
             return self.folder_draft.call(tool_name, arguments)
+        from .file_insights import CONTENT_TOOLS
+        if self.insights and tool_name in CONTENT_TOOLS:
+            return getattr(self.insights, tool_name)(**arguments)
         if tool_name not in TOOL_NAMES:
             raise ValueError("Unknown file tool")
         return getattr(self, tool_name)(**arguments)
@@ -167,14 +140,17 @@ class FileAgent:
 
 FILE_TOOL_ARGUMENTS = {
     "list_search_roots": {},
-    "search_files": {"root_id": "string", "name": "string", "limit": "optional integer"},
+    "search_files": {"root_id": "string", "name": "optional string", "suffix": "optional .ext",
+                     "since": "optional YYYY-MM-DD", "until": "optional YYYY-MM-DD", "limit": "optional integer"},
     "get_file_details": {"candidate_id": "string"},
     "reveal_file": {"candidate_id": "string"},
     "open_document": {"candidate_id": "string"},
 }
 
 FOLDER_TOOL_ARGUMENTS = {
-    "preview_folder": {},
+    "preview_folder": {"offset": "optional integer"},
+    "file_companions": {"source": "relative path"},
+    "stage_organize": {"directory": "optional relative directory, 默认根目录"},
     "stage_file_moves": {"moves": [{"source": "relative file path", "target": "relative file path"}]},
     "stage_folder_rule": {"directory": "optional relative directory", "suffix": "optional extension",
                           "destination": "optional relative directory", "prefix": "optional text",
@@ -188,7 +164,13 @@ def run_file_task(request, agent, decide, *, max_calls=8, review=None):
     """Run a bounded file task. decide(request, tools, history) returns a dict."""
     if type(max_calls) is not int or max_calls < 1:
         raise ValueError("Tool call budget must be positive")
+    from .file_insights import CONTENT_TOOLS
     tools = dict(FILE_TOOL_ARGUMENTS)
+    if agent.insights:
+        tools.update(CONTENT_TOOLS)
+    if agent.insights and hasattr(agent, "archive_plan"):
+        from .file_archives import ARCHIVE_TOOLS
+        tools.update(ARCHIVE_TOOLS)
     if agent.folder_draft is not None:
         tools.update(FOLDER_TOOL_ARGUMENTS)
     gate = Gate(review)
@@ -205,14 +187,40 @@ def run_file_task(request, agent, decide, *, max_calls=8, review=None):
         name = decision["tool"]
         try:
             args = deepcopy(decision["arguments"])
+            if not isinstance(args, dict):
+                raise ValueError("工具参数需要 JSON 对象")
             draft = agent.folder_draft
-            if draft is not None and name in ("stage_file_moves", "stage_folder_rule"):
-                moves = draft.moves_for_rule(**args) if name == "stage_folder_rule" else args["moves"]
+            if draft is not None and name in ("stage_file_moves", "stage_folder_rule", "stage_organize"):
+                if name == "stage_organize":
+                    moves = draft.organize(**args)
+                else:
+                    moves = draft.moves_for_rule(**args) if name == "stage_folder_rule" else args["moves"]
                 denied = gate.files(draft.preview()["root"], moves)
                 # Apply the exact expansion reviewed by the user, never re-run the rule.
                 result = denied or agent.call("stage_file_moves", {"moves": moves})
+            elif name in ("plan_zip", "plan_unzip") and name in tools:
+                from .file_archives import ArchivePlan
+                proposal = ArchivePlan(agent, name, args)
+                if name == "plan_zip":
+                    moves = [{"source": n, "target": proposal.name} for n in proposal.contents]
+                else:
+                    moves = [{"source": n, "target": proposal.name + "/" + n} for n in proposal.contents]
+                denied = gate.files(proposal.root, moves,
+                                    action="ZIP 打包预览" if name == "plan_zip" else "ZIP 解压预览")
+                if not denied:
+                    agent.archive_plan = proposal
+                result = denied or proposal.preview()
+            elif draft is not None and name == "preview_folder":
+                result = draft.preview()
             else:
                 result = agent.call(name, args)
+            if draft is not None and name in FOLDER_TOOL_ARGUMENTS and "steps" in result:
+                offset = args.get("offset", 0) if name == "preview_folder" else 0
+                if type(offset) is not int or offset < 0:
+                    raise ValueError("无效页码")
+                result = dict(cursor=result["cursor"], status=result["status"], total=len(result["entries"]),
+                              entries=result["entries"][offset:offset+80], skipped=len(result["skipped"]),
+                              last_moves=result["steps"][-1][:12] if result["cursor"] else [])
         except (KeyError, TypeError, ValueError, OSError) as error:
             result = {"status": "error", "detail": str(error)}
         history.append({"tool": name, "result": result})
