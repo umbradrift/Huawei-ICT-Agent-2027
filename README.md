@@ -12,6 +12,8 @@
 - [选题记录](docs/ideas.md)
 - [需求记录](docs/requirements.md)
 - [开发进度](docs/progress.md)
+- [桌面工具与启动方式](docs/desktop-workflows.md)
+- [磁盘空间助手](docs/disk-space.md)
 - [云端环境、Windows 协作与密钥配置](docs/environment.md)
 - [AgentArts SDK、API 与部署](docs/agentarts.md)
 

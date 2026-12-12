@@ -15,6 +15,8 @@ from tkinter import filedialog, messagebox, ttk
 from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
 from .cleanup_panel import CleanupPanel
+from .disk_panel import DiskPanel
+from .disk_space import disk_request
 from .dps_panel import open_dps
 from .file_task_panel import open_file_task
 from .game_chat_panel import GameChatPanel
@@ -137,6 +139,9 @@ class CaptureApp:
         root.after(250, self.update_overlay)
 
     def local_request(self, text):
+        if disk_request(text):
+            DiskPanel(self.chat.window, self.screenshot_panel, text)
+            return True
         if text.lower().startswith(("/mod ", "/mods ")) or mod_request(text):
             request = text.split(" ", 1)[1] if text.lower().startswith(("/mod ", "/mods ")) else text
             if self.game_id == "minecraft":
@@ -158,6 +163,7 @@ class CaptureApp:
             ("全队 DPS", lambda: open_dps(target_owner(), self.screenshot_panel, self.game_id)),
             ("MOD 助手 · 批量安装", lambda: QuickPanel(target_owner(), self.screenshot_panel, game=self.game_id)),
             ("MOD 助手 · Minecraft", lambda: ModPanel(target_owner(), self.screenshot_panel)),
+            ("磁盘空间助手", lambda: DiskPanel(target_owner(), self.screenshot_panel)),
             ("文件助手", lambda: open_file_task(target_owner(), self.screenshot_panel)),
             ("内存清理参数", self.cleanup.edit),
             ("内存参数恢复手册", self.cleanup.guide),
