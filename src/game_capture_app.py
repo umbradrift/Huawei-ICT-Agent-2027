@@ -21,6 +21,7 @@ from .game_chat_panel import GameChatPanel
 from .game_conversation import GameCatalog
 from .game_manuals import GameManuals
 from .memory_workflow import ScreenshotEvidence
+from .mod_panel import ModPanel, mod_request
 from .performance_panel import PerformancePanel
 from .research_panel import ResearchPanel
 from .screenshot_panel import ScreenshotPanel, export_capture
@@ -86,7 +87,7 @@ class CaptureApp:
         self.performance = PerformancePanel(root, self.screenshot_panel, self.windows.inspect)
         self.chat = GameChatPanel(root, self.catalog, manuals, self.screenshot_panel, self.select_game,
                                   self.tools_menu, self.research.ask_missing, self.suggest_game,
-                                  self.cleanup.local_request)
+                                  self.local_request)
         ttk.Label(body, textvariable=self.status, wraplength=495).pack(anchor="w", pady=(2, 8))
 
         toolbar = ttk.Frame(body)
@@ -134,6 +135,12 @@ class CaptureApp:
         root.after(40, self.poll_events)
         root.after(250, self.update_overlay)
 
+    def local_request(self, text):
+        if text.lower().startswith("/mod ") or (self.game_id == "minecraft" and mod_request(text)):
+            ModPanel(self.chat.window, self.screenshot_panel, text.removeprefix("/mod ").strip())
+            return True
+        return self.cleanup.local_request(text)
+
     def tools_menu(self, parent):
         button = ttk.Menubutton(parent, text="工具")
         menu = tk.Menu(button, tearoff=False)
@@ -144,6 +151,7 @@ class CaptureApp:
             ("登记冷门游戏", lambda: self.research.register(self.register_game)),
             ("研究缺失手册", lambda: self.research.ask_missing(self.identity, retry=True)),
             ("全队 DPS", lambda: open_dps(target_owner(), self.screenshot_panel, self.game_id)),
+            ("MOD 助手 · Minecraft", lambda: ModPanel(target_owner(), self.screenshot_panel)),
             ("文件助手", lambda: open_file_task(target_owner(), self.screenshot_panel)),
             ("内存清理参数", self.cleanup.edit),
             ("内存参数恢复手册", self.cleanup.guide),
