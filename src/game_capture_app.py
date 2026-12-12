@@ -19,6 +19,8 @@ from .diagnostic_panel import DiagnosticPanel
 from .diagnostics import route as diagnostic_request
 from .disk_panel import DiskPanel
 from .software_panel import SoftwarePanel, software_request
+from .settings_panel import SettingsPanel
+from .settings_workflow import route as settings_request
 from .disk_space import disk_request
 from .dps_panel import open_dps
 from .file_task_panel import open_file_task
@@ -142,6 +144,9 @@ class CaptureApp:
         root.after(250, self.update_overlay)
 
     def local_request(self, text):
+        if text.strip().lower().split(maxsplit=1)[:1] == ["/settings"]:
+            SettingsPanel(self.chat.window, self.screenshot_panel, text)
+            return True
         if diagnostic_request(text):
             DiagnosticPanel(self.chat.window, self.screenshot_panel, text)
             return True
@@ -154,6 +159,9 @@ class CaptureApp:
                 ModPanel(self.chat.window, self.screenshot_panel, request)
             else:
                 QuickPanel(self.chat.window, self.screenshot_panel, request, self.game_id)
+            return True
+        if settings_request(text):
+            SettingsPanel(self.chat.window, self.screenshot_panel, text)
             return True
         if software_request(text):
             SoftwarePanel(self.chat.window, self.screenshot_panel, text)
@@ -172,6 +180,7 @@ class CaptureApp:
             ("全队 DPS", lambda: open_dps(target_owner(), self.screenshot_panel, self.game_id)),
             ("MOD 助手 · 批量安装", lambda: QuickPanel(target_owner(), self.screenshot_panel, game=self.game_id)),
             ("MOD 助手 · Minecraft", lambda: ModPanel(target_owner(), self.screenshot_panel)),
+            ("Windows 系统设置", lambda: SettingsPanel(target_owner(), self.screenshot_panel)),
             ("电脑故障诊断", lambda: DiagnosticPanel(target_owner(), self.screenshot_panel)),
             ("软件安装与管理", lambda: SoftwarePanel(target_owner(), self.screenshot_panel)),
             ("磁盘空间助手", lambda: DiskPanel(target_owner(), self.screenshot_panel)),
