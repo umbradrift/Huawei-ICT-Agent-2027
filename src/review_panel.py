@@ -6,6 +6,7 @@ from threading import Event
 import tkinter as tk
 from tkinter import ttk
 
+from .action_review import Denial
 from .desktop_forms import structured
 
 
@@ -56,9 +57,24 @@ def ask(parent, ticket, explanation):
     details.configure(state="disabled")
     details.pack(fill="both", expand=True)
     ttk.Label(dialog, text="允许这一次操作吗？原有的预览和应用确认仍然有效。").pack(pady=8)
+    include = tk.BooleanVar(master=dialog, value=False)
+    note = tk.Text(dialog, width=72, height=3, wrap="char")
+
+    def toggle_note():
+        if include.get():
+            note.pack(before=buttons, fill="x", padx=16, pady=(0, 8))
+            note.focus_set()
+        else:
+            note.pack_forget()
+
+    def decline():
+        finish(Denial(note.get("1.0", "end-1c")) if include.get() else False)
+
+    ttk.Checkbutton(dialog, text="拒绝时给助手补充建议（可选）", variable=include,
+                    command=toggle_note).pack(anchor="w", padx=16, pady=(0, 8))
     buttons = ttk.Frame(dialog)
     buttons.pack(pady=(0, 12))
-    no = ttk.Button(buttons, text="否，换个方案", command=finish)
+    no = ttk.Button(buttons, text="否，换个方案", command=decline)
     no.pack(side="left", padx=12)
     ttk.Button(buttons, text="是，仅这一次", command=lambda: finish(True)).pack(side="left")
     dialog.protocol("WM_DELETE_WINDOW", finish)

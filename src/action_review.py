@@ -60,10 +60,15 @@ class Review:
                 "risks": self.warnings, "count": self.count}
 
 
+@dataclass(frozen=True)
+class Denial:
+    suggestion: str
+
+
 class Gate:
     def __init__(self, review):
         self.review = review
-        self.denied = set()
+        self.denied = {}
 
     def check(self, action, details, warnings, count=1):
         if not warnings:
@@ -79,13 +84,15 @@ class Gate:
                 choice = None
             if choice is True:
                 return None
-            if choice is False:
-                self.denied.add(ticket)
+            if choice is False or isinstance(choice, Denial):
+                self.denied[ticket] = "" if choice is False else choice.suggestion.strip()
             else:
                 status = "review_unavailable"
         message = "用户不同意这个操作" if status == "user_denied" else "未获得用户确认"
+        suggestion = self.denied.get(ticket)
+        extra = f"\n用户补充建议：{suggestion}" if suggestion else ""
         return {"status": status, "action": action,
-                "message": f"{message}（{action}），本步未执行。保留此前进度，换用其他方案或询问用户，不要重复或绕过。"}
+                "message": f"{message}（{action}），本步未执行。保留此前进度，换用其他方案或询问用户，不要重复或绕过。" + extra}
 
     def files(self, root, moves):
         warnings = []
