@@ -2,6 +2,7 @@
 from .catalog import Catalog, Tool, Output
 from ..everyday.checkup import checkup
 from ..system_tools import TOOLS as SYSTEM_TOOLS
+from .. import desk
 from ..companion import AGENT, GAMES
 from ..study import TOOLS as STUDY_TOOLS
 from .. import computer_agent, windows_settings
@@ -85,6 +86,7 @@ def graphics(ctx, topic):
 
 # Each id corresponds to a concrete, already reviewed UI entry point in CaptureApp.
 PANELS = {
+    **{key: ("work", name, aliases) for key, (name, aliases, _) in desk.TOOLS.items()},
     **{key: ("work", name, aliases) for key, (name, aliases) in AGENT.items()},
     **{key: ("game", name, aliases) for key, (name, aliases) in GAMES.items()},
     **{key: ("system", name, aliases) for key, (name, aliases) in SYSTEM_TOOLS.items()},

@@ -16,6 +16,7 @@ from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
 from .everyday.panels import Maintenance, DevicePanel, Finder, QueuePanel, CheckupPanel, requested as daily_request
 from .system_tools import TOOLS as SYSTEM_TOOLS, requested as system_request
+from . import desk
 from .companion import AGENT, GAMES, requested as companion_request
 from .study import TOOLS as STUDY_TOOLS, requested as study_request
 from .assistant.panel import TaskCenter, requested as task_request
@@ -139,6 +140,8 @@ class CaptureApp:
         ttk.Button(vision_actions, text="回看记忆证据",
                    command=self.screenshot_panel.evidence).pack(side="left")
 
+        from .desk.proactive import start
+        start(self,toolbar)
         self.overlay = tk.Toplevel(root)
         self.overlay.withdraw()
         self.overlay.overrideredirect(True)
@@ -164,6 +167,8 @@ class CaptureApp:
 
     def open_task_panel(self, owner, key, goal):
         service = self.screenshot_panel
+        if key in desk.TOOLS:
+            return desk.open_desk(owner,self,key,goal)
         if key in AGENT:
             from .companion.agent_panel import AgentPanel
             return AgentPanel(owner, self, key)
@@ -214,7 +219,7 @@ class CaptureApp:
             goal = text[3:].strip() if text.lower().startswith("/pc") else text
             ComputerPanel(self.chat.window, self, goal)
             return True
-        key = companion_request(text) or study_request(text) or system_request(text) or daily_request(text)
+        key = desk.requested(text) or companion_request(text) or study_request(text) or system_request(text) or daily_request(text)
         if key:
             self.open_task_panel(self.chat.window, key, text)
             return True
@@ -252,6 +257,10 @@ class CaptureApp:
         button = ttk.Menubutton(parent, text="工具")
         menu = tk.Menu(button, tearoff=False)
         target_owner = lambda: self.chat.window if self.chat.window and self.chat.window.winfo_viewable() else self.root
+        desk_menu = tk.Menu(menu,tearoff=False)
+        for key,(name,_,_) in desk.TOOLS.items():
+            desk_menu.add_command(label=name, command=lambda k=key:self.open_task_panel(target_owner(),k,""))
+        menu.add_cascade(label="智能工作台",menu=desk_menu)
         daily = tk.Menu(menu, tearoff=False)
         for key, name in [
             ("operate", "软件使用引导"), ("repair", "故障修复与恢复"), ("install", "安装预检与软件管理"),
