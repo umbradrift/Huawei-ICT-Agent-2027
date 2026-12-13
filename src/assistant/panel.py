@@ -293,7 +293,10 @@ class TaskCenter:
     def load(self, session):
         self.active = session
         self.continuous.set(False)
-        self.recommendations = [r["title"] for r in suggest(self.services.memory_path, session.s["goal"])[:3]]
+        from .recall import Index
+        query = " ".join([session.s["goal"], *session.s.get("notes", [])[-2:]])
+        hits = Index(self.services.memory_path).search(query, limit=3)
+        self.recommendations = [r["title"]+" · "+r["reason"] for r in hits]
         self.search.delete(0, "end")
         self.search.insert(0, session.s["goal"][:150])
         self.lookup()

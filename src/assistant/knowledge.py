@@ -30,6 +30,11 @@ class Knowledge:
         self.button(bar, "搜索", self.reload)
         if session:
             self.button(bar, "与任务相关", self.related)
+        self.seen = set()
+        self.lookup = None
+        self.button(bar, "下一批", lambda: self.related(True))
+        self.button(bar, "关联追查", self.follow)
+        self.button(bar, "相似与冲突", self.audit)
         self.list = tk.Listbox(w, height=13, selectmode="extended", exportselection=False)
         self.list.pack(fill="both", expand=True, padx=10)
         self.list.bind("<<ListboxSelect>>", lambda _: self.inspect())
@@ -70,12 +75,33 @@ class Knowledge:
         self.inspect()
 
     def reload(self):
+        self.lookup = None
         query = memory.normalize(self.query.get())
         self.display([r for r in memory.entries(self.path, self.old.get())
                       if query in memory.normalize(r["title"]+r["detail"]+r["topic"])])
 
-    def related(self):
-        self.display(memory.suggest(self.path, self.session.s["goal"]))
+    def related(self, more=False):
+        from .recall import Index
+        query = self.query.get().strip() or (self.session.s["goal"] if self.session else "")
+        if not more or not self.lookup or self.lookup[0] != query:
+            self.seen.clear()
+            self.lookup = (query, None)
+        rows = Index(self.path).search(query, seen=self.seen, anchor=self.lookup[1])
+        self.seen.update(r["id"] for r in rows)
+        self.display(rows)
+
+    def follow(self):
+        row, = self.selected(True)
+        self.seen = {row["id"]}
+        self.lookup = (self.query.get().strip() or (self.session.s["goal"] if self.session else ""),row["id"])
+        self.related(True)
+
+    def audit(self):
+        from .recall import similar
+        rows = {r["id"]:r for r in memory.entries(self.path)}
+        pairs = similar(self.path)
+        self.display([{**rows[k],"reason":reason+" · 对照 "+rows[other]["title"]}
+                      for reason,a,b in pairs for k,other in ((a,b),(b,a)) if k in rows and other in rows])
 
     def selected(self, one=False, active=True):
         rows = [self.rows[i] for i in self.list.curselection()]
@@ -92,6 +118,8 @@ class Knowledge:
             expiry = datetime.fromtimestamp(row["expires"]).strftime("%Y-%m-%d") if row["expires"] else "长期"
             text = (f"有效期  {expiry}  ·  {created}  主题 {row['topic']}  编号 {row['id']}\n{memory.statistics(row)}\n"
                     + (f"后续版本 {row['replaced_by']}\n" if row["replaced_by"] else "") + row["detail"])
+            if row.get("reason"):
+                text = row["reason"]+"  "+str(row.get("relevance",""))+"\n"+text
         self.detail.configure(state="normal")
         self.detail.delete("1.0", "end")
         self.detail.insert("1.0", text)
@@ -169,6 +197,7 @@ class Knowledge:
     def link(self, clear=False):
         self.session.require("ready", "paused")
         ids = [] if clear else [r["id"] for r in self.selected()]
+        memory.linked(self.path,ids)
         if len(ids) > 3:
             raise ValueError("一次最多引用三条。")
         self.session.change("memory", hints=ids)

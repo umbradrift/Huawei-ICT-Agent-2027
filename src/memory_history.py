@@ -213,22 +213,21 @@ def frequent(journal):
     return [(k, json.loads(args), n) for (k, args), n in counts.items() if n >= 2]
 
 
+def offline_embed(text):
+    from hashlib import blake2b
+    seq = normalize(text)
+    vector = [0]*512
+    for n in (1, 2):
+        for i in range(len(seq)-n+1):
+            token = seq[i:i+n].encode()
+            index = int.from_bytes(blake2b(token, digest_size=2).digest(), "big") % 512
+            vector[index] += n
+    return vector
+
 def local_store(path):
     """Offline fallback. Never compare its lexical vectors to a remote embedding space."""
     from .memory_workflow import MemoryStore
-    from hashlib import blake2b
-
-    def embed(text):
-        seq = normalize(text)
-        vector = [0]*512
-        for n in (1, 2):
-            for i in range(len(seq)-n+1):
-                token = seq[i:i+n].encode()
-                index = int.from_bytes(blake2b(token, digest_size=2).digest(), "big") % 512
-                vector[index] += n
-        return vector
-
-    return MemoryStore(path, embed, embedding_model="offline-ngrams-v1")
+    return MemoryStore(path, offline_embed, embedding_model="offline-ngrams-v1")
 
 
 def task_lesson(state, catalog):
