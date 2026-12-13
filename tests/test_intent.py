@@ -20,6 +20,7 @@ class Intent(unittest.TestCase):
         for goal,expected in [
             ("只找昨天写的实验报告，别备份，也别解压",["find"]),
             ("游戏掉帧，先别调设置，只看一下后台占用",["processes"]),
+            ("帮我把老师发的通知整理成一份提交前检查表",["submit_pack"]),
             ("整理桌面，不要备份",["file_manager"]),
             ("先备份再整理桌面",["backup","file_manager"])]:
             task = self.make(goal)

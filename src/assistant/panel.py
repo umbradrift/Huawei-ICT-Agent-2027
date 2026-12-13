@@ -442,7 +442,7 @@ class TaskCenter:
             options = [(r["id"], f"#{r['id']}  {r['fact']}") for r in previous]
             for i, prior in enumerate(session.s["queue"], len(session.s["results"])+1):
                 before = self.catalog.tools[prior["tool"]]
-                if before.mode == "create" or before.key in {"download", "find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip"}:
+                if before.mode == "create" or before.key in {"download", "find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip", "daily_lab", "submit_pack"}:
                     options.append((i, f"#{i}  计划中的 {before.title}"))
             if options:
                 n = select_one(self.window, "输入来源", ["重新选择文件"] + [label for _, label in options])

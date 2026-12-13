@@ -43,6 +43,8 @@ class Dashboard:
         self.goal = ttk.Entry(bar,font=("Microsoft YaHei UI",12))
         self.goal.pack(side="left",fill="x",expand=True,ipady=4)
         self.goal.bind("<Return>",lambda _:self.run(self.create))
+        self.goal.bind("<KeyRelease>",lambda event:self.run(self.search) if event.keysym!="Return" else None)
+        self.goal.bind("<Control-Return>",lambda _:self.run(self.launch))
         self.button(bar,"创建任务",self.create)
         self.button(bar,"模型与管理",self.admin)
         links = ttk.Frame(pad)

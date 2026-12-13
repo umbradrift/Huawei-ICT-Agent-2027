@@ -24,7 +24,7 @@ class Center(Panel):
 
     def files(self, allowed, many=False):
         choose = filedialog.askopenfilenames if many else filedialog.askopenfilename
-        paths = choose(parent=self.w,filetypes=[("支持的文件"," ".join("*"+v for v in sorted(allowed)))])
+        paths = choose(parent=self.w,filetypes=[("支持的文件"," ".join("*"+v for v in sorted(allowed)) if allowed else "*")])
         if paths:
             return Context(self.data,inputs=tuple(paths) if many else (paths,),cancel=self.stop.is_set)
 

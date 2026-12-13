@@ -155,7 +155,7 @@ class Session:
                 raise ValueError("该工具不支持文件交接。")
             if source > count:
                 earlier = self.catalog.tools[planned[source-count-1]["tool"]]
-                if earlier.mode != "create" and earlier.key not in {"download", "find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip"}:
+                if earlier.mode != "create" and earlier.key not in {"download", "find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip", "daily_lab", "submit_pack"}:
                     raise ValueError("引用的前序工具不生成文件或候选。")
             elif not self.file_count(self.s["results"][source-1]):
                 raise ValueError("没有可用的文件交接结果。重新打开后请重新选择搜索候选。")

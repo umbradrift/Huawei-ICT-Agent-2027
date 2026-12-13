@@ -54,16 +54,19 @@ def _hotkeys(windows, events, stopping, capture_key):
     user.UnregisterHotKey.argtypes = [wt.HWND, ct.c_int]
     user.PeekMessageW.argtypes = [ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT]
     registered = []
-    for identifier, key in [(1, 0x7A), (2, 0x6F + capture_key)]:
+    for identifier, key in [(1, 0x7A), (2, 0x6F + capture_key), (3, 0x20)]:
         if user.RegisterHotKey(None, identifier, 0x4003, key):  # Ctrl+Alt, no repeat
             registered.append(identifier)
         else:
-            events.put(("conflict", key - 0x6F))
+            events.put(("conflict", key - 0x6F if identifier!=3 else None))
     try:
         message = wt.MSG()
         while not stopping.is_set():
             while user.PeekMessageW(ct.byref(message), None, 0x0312, 0x0312, 1):
-                events.put(("bind" if message.wParam == 1 else "capture", windows.foreground()))
+                if message.wParam==3:
+                    events.put(("launcher",None))
+                elif message.wParam in (1,2):
+                    events.put(("bind" if message.wParam == 1 else "capture", windows.foreground()))
             stopping.wait(0.03)
     finally:
         for identifier in registered:
@@ -395,7 +398,15 @@ class CaptureApp:
                 event, value = self.events.get_nowait()
             except Empty:
                 break
-            if event == "conflict":
+            if event == "launcher":
+                self.root.deiconify()
+                self.tabs.select(0)
+                self.root.lift()
+                self.home.goal.focus_set()
+                self.home.goal.selection_range(0,"end")
+            elif event == "conflict" and value is None:
+                self.status.set("Ctrl+Alt+空格被占用，请从主窗口打开工作台。")
+            elif event == "conflict":
                 self.status.set(f"Ctrl+Alt+F{value} 注册失败，可能已被其他程序占用。")
             elif not self.busy and event == "bind":
                 self.bind(value)
