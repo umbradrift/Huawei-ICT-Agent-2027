@@ -109,10 +109,19 @@ def propose(session):
         if key and key not in blocked:
             proposals.append(step(key,why="上一步缺少证据或失败，改用另一条路径。"))
     goal = " ".join([s["goal"],*s["notes"][-4:]])
+    from ..assistant.exchange import suggest
+    direct = suggest(session,goal)
+    redundant = set()
+    if any(p["tool"].startswith("slides_") for p in direct):
+        redundant.add("slides")
+    if any(p["tool"]=="word_layout" for p in direct):
+        redundant.add("word")
     for item in (*extras(s),*specialists(goal)):
+        if item["tool"] in redundant:
+            continue
         if item["tool"] not in blocked:
             proposals.append(item)
-    proposals = arrange(session,proposals)
+    proposals = arrange(session,direct+proposals)
     if (any(p["tool"]=="backup" for p in proposals)
             and re.search(r"(?:查找|找到|找出|搜文件).{0,60}?(?:再|然后|后|接着)备份", goal)):
         previous = next((r for r in reversed(s["results"]) if r["tool"] in ("find","dated_find")), None)

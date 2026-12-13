@@ -2,7 +2,10 @@
 from copy import deepcopy
 import re
 
+from ..assistant.exchange import CUES
+
 NAMES = {
+    **CUES,
     "backup":r"备份|留个副本", "file_manager":r"整理|分类|归类|收拾|重命名|移动文件",
     "extract":r"解压", "pack":r"打包|压缩成", "tune":r"调优|调设置|调画质|调整设置|改设置|优化",
     "download":r"下载(?!文件夹|目录|的|记录)", "vision":r"截图|截屏|看屏",
@@ -31,6 +34,8 @@ def intent(state):
                     positive_backup = True
                 if k not in denied:
                     order[k] = match.start()
+    if "word" in denied:
+        denied.add("word_layout")
     if "fit_copy" in denied or "report_pdf" in denied:
         denied.add("compact_pdf")
     if "find" in denied:
