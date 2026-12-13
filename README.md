@@ -6,7 +6,13 @@
 
 开发方式：Vibe Coding。用户负责产品需求与验收，AI 负责工程实现。当前原型为 Python 编写的 Windows 桌面助手，云端 AgentArts 接入待验证。
 
+## 在 Windows 上试用
+
+准备带 Tk 的 64 位 Python 3.11+，解压项目后双击 `Install-Windows.cmd`。安装需要联网获取依赖。打开「智能工作台」，输入目标，点击「创建任务」和「本机拆解或重排」即可查看计划。可先用临时目录预览整理方案。
+
 ## 文档
+
+- [智能工作台与第六至第十批（51–100）](docs/workbench.md)
 - [AI 开发规范](AGENTS.md)
 - [赛事约束](docs/competition.md)
 - [选题记录](docs/ideas.md)

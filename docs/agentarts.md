@@ -39,3 +39,9 @@ python -m unittest discover -s tests -p test_assistant_runtime.py
 2. 桌面进程设置 `ICT_PLANNER=agentarts`、控制台给出的完整 HTTPS 调用地址 `AGENTARTS_RUNTIME_ENDPOINT` 和 `AGENTARTS_RUNTIME_API_KEY`。地址路径形如 `/runtimes/{runtime_name}/invocations`，可选参数为 `endpoint`。请求使用 Bearer 鉴权，并将随机任务编号放入 `X-Hw-Agentarts-Session-Id`。不要把服务端模型密钥作为运行时调用密钥。
 3. 桌面端发送经用户预览的任务摘要和动态工具说明。规划服务只返回一个决定。原始文件、系统执行器和实际批准留在本机。客户端对返回结构、工具、参数和依赖重新校验。选择运行时后，失败会暂停，不会自动换其他供应方重发。恢复直接模式可设置 `ICT_PLANNER=direct`。
 4. 真实验收时用无隐私的测试任务走完检索、展开、规划、用户核对和总结。确认鉴权失败时暂停，拒绝过的操作不会被再次规划。记录区域、运行时版本和脱敏结果。当前因缺少授权的云运行时与真实模型配置，尚未执行此步。
+
+### 准备规划服务源包
+
+从仓库根目录执行 `python scripts/package_planner.py planner.zip`。脚本只打包规划所需的源码白名单、依赖和 Dockerfile，输出 SHA-256 摘要。目标文件须尚不存在。本机任务、模型凭据和个人资料不随包发送。容器入口为 `python -m src.assistant.runtime`。
+
+部署前仍需构建镜像、配置运行时和密钥，按上面的分端流程验证。可从「智能工作台」→「模型与管理」测试连接，再用无隐私的示例任务验收多领域建议和用户审批。源包生成与真实云端部署分开记录。
