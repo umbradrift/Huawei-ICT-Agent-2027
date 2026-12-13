@@ -84,10 +84,12 @@ class Catalog:
 
         pairs = {q[i:i+2] for i in range(len(q)-1)}
 
+        from ..desk.planning import relevance
+
         def score(t):
             words = set(map(normalize, [t.key, t.title, *t.aliases.split()]))
             hits = sum(4 + min(len(w), 10) for w in words if w in q)
-            return hits + sum(1 for w in words for i in range(len(w)-1) if w[i:i+2] in pairs)
+            return relevance(q,t) + hits + sum(1 for w in words for i in range(len(w)-1) if w[i:i+2] in pairs)
 
         ranked = sorted((t for t in self.tools.values() if not group or t.group == group),
                         key=score, reverse=True)

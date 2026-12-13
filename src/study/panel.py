@@ -42,6 +42,7 @@ class StudyPanel(Panel):
     def __init__(self, parent, service, key):
         super().__init__(parent, service, TOOLS[key][0])
         self.key = key
+        self.publish_callback = None
         self.receipts = []
         self.view = ""
         self.source = ""
@@ -118,6 +119,8 @@ class StudyPanel(Panel):
             output, files = result
             if output.status == "ok":
                 self.receipts.append(output.receipt)
+                if self.publish_callback:
+                    self.publish_callback(output)
             sample = next((v.decode("utf-8")[:16000] for k, v in files.items()
                            if k.endswith(".txt") and self.key not in ("batch", "mail")), "")
             self.show(output.fact+"\n"+output.local+"\n\n"+sample)

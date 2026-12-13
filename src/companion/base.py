@@ -13,6 +13,7 @@ class Center(Panel):
     def __init__(self, parent, host, title):
         super().__init__(parent,host.screenshot_panel,title)
         self.host = host
+        self.publish_callback = None
         self.db = Records(self.data/"companion.sqlite3")
         self.list.pack_forget()
         ttk.Button(self.line,text="停止处理",command=self.stop.set).pack(side="right")
@@ -44,4 +45,8 @@ class Center(Panel):
         if not dest or not confirm(self.w,"预览新副本",f"{title}\n{detail}\n保存到 {dest} 的独立子目录。"):
             return
         ctx = Context(self.data,destination=dest,token=uuid4().hex,cancel=self.stop.is_set)
-        self.run(lambda:publish(ctx,work(),title),lambda out:self.show(out.fact+"\n"+out.local))
+        def done(out):
+            self.show(out.fact+"\n"+out.local)
+            if self.publish_callback:
+                self.publish_callback(out)
+        self.run(lambda:publish(ctx,work(),title),done)

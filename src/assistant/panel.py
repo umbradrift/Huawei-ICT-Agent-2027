@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .builtin import build
+from ..desk import planning
 from .catalog import Context, MODES
 from .knowledge import Knowledge
 from .machine import windows, capture_once, packaged
@@ -100,6 +101,11 @@ class TaskCenter:
         self.button(header, "新建任务", self.create)
         self.button(header, "任务历史", self.open)
         self.button(header, "记忆与经验", self.memory)
+        controls = self.bar()
+        self.button(controls,"本机拆解或重排",self.local_plan)
+        self.button(controls,"并行只读检查",self.parallel)
+        self.button(controls,"任务预算",self.budget)
+        self.button(controls,"接续历史任务",self.continue_task)
         self.status = tk.StringVar()
         ttk.Label(w, textvariable=self.status, padding=(10, 4), wraplength=760).pack(anchor="w")
         footer = self.bar("bottom")
@@ -224,6 +230,8 @@ class TaskCenter:
             self.status.set(f"{STATES[s['state']]}  ·  {len(s['results'])} 条结果  ·  {len(s['queue'])} 步待处理"
                             f"  ·  引用 {len(s['hints'])} 条记忆  ·  规划请求 {s.get('decisions',0)} 次")
             lines = [s["goal"], *s["notes"]]
+            if s["state"]=="ready" and s["results"] and s["results"][-1]["status"] in ("failed","missing"):
+                lines.append("可用「本机拆解或重排」查看替代路径，原步骤不会重放。")
             if self.recommendations and s["state"] == "ready":
                 lines += ["", "本机相关记忆 · 在「记忆与经验」中选择引用"] + self.recommendations
             if s["state"] == "done" and frequent(self.db):
@@ -275,7 +283,57 @@ class TaskCenter:
         self.search.insert(0, session.s["goal"][:150])
         self.lookup()
 
+    def continue_task(self):
+        old = self.active
+        self.open()
+        if self.active is not None and old is not self.active and self.active.s["state"] in ("ask","ready","review","paused"):
+            self.note()
+
+    def budget(self):
+        session = self.require()
+        data = Form(self.window,"任务资源预算，已发出的请求等待返回",[
+            ("calls","累计规划请求上限 1–100",str(session.s.get("calls",40)),1),
+            ("seconds","单轮规划秒数 5–900",str(session.s.get("seconds",180)),1),
+            ("workers","并行只读检查上限 2–4",str(session.s.get("workers",3)),1)]).result
+        if data:
+            values = {k:int(v) for k,v in data.items()}
+            if not (1<=values["calls"]<=100 and 5<=values["seconds"]<=900 and 2<=values["workers"]<=4):
+                raise ValueError("预算范围无效。")
+            session.change("limits",**values)
+
+    def local_plan(self):
+        session = self.require()
+        session.require("ready","review","paused","ask")
+        steps = planning.propose(session)
+        if not steps:
+            raise ValueError("没有明确可用的新步骤，请补充目标或用 AI 规划。")
+        text = "\n".join(f"{self.catalog.tools[i['tool']].title}  {i['args']} · {i['why']}" for i in steps)
+        if confirm(self.window,"仅替换未执行计划，保留已有结果",text):
+            for n,item in enumerate(steps):
+                session.validate(item,planned=steps[:n])
+            session.change("replan",state="review",queue=steps,error="",question="")
+
+    def parallel(self):
+        session = self.require()
+        session.require("review")
+        names = []
+        for item in session.s["queue"][:session.s.get("workers",3)]:
+            if item["tool"] not in planning.READS or item["source"]:
+                break
+            names.append(self.catalog.tools[item["tool"]].title+" "+str(item["args"]))
+        if len(names)<2:
+            raise ValueError("队首需要至少两项独立本机只读检查。")
+        if confirm(self.window,"授权本次并行检查","\n".join(names)):
+            host = self.host
+            w = host.window
+            binding = (host.capture_group,w.pid,w.started) if w else None
+            ctx = Context(self.data,probe,host.performance.log,binding,cancel=self.stop.is_set)
+            self.background(lambda:planning.parallel(session,ctx,approved=True))
+
     def create(self):
+        if re.search(r"^(接着|接上次|继续上次|继续昨天|恢复上次)",self.goal.get().strip()) and self.db.recent():
+            self.continue_task()
+            return
         self.load(Session.create(self.db, self.catalog, self.goal.get()))
         self.goal.delete(0, "end")
 
@@ -520,7 +578,8 @@ class TaskCenter:
                     return
                 session.handoff(lambda key: present(self.catalog.handlers[key](self.host, self.window, goal),key,draft))
             else:
-                session.handoff(lambda key: self.catalog.handlers[key](self.host, self.window, goal))
+                panel = session.handoff(lambda key: self.catalog.handlers[key](self.host, self.window, goal))
+                planning.handoff(panel,session,self.render)
             return
         def perform():
             session.perform(ctx)

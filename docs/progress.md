@@ -353,3 +353,8 @@
 - 实测 ZIP 解压至 Word 摘录与待办、记忆草稿交接，SQLite 暂停恢复、旧版本冲突、修改拦截和逆序移回。补测迁移过程中源目录新增文件，完整标记只在复核后写入。20 项的对话分流和任务中心路由均核对。
 - 第四、第五批去重后定向运行 94 项，93 项通过，1 项因缺少独立 AgentArts SDK 跳过。范围为 test_game_workflows、test_game_online、test_game_performance、test_game_manuals、test_companion_agent、test_desktop_experience、test_desktop_operator、test_assistant_tasks、test_assistant_machine、test_assistant_files、test_assistant_runtime。
 - Linux 下用模拟控件和窗口验证交互路径。后续按说明完成 Windows UIA、显示器与启动器实测，配置外部审核和向量端点后核对真实查阅及经验流程，另做 AgentArts 联调。没有发布线上站点。
+
+## 第六批 51–60 · 规划与执行
+
+- 任务中心加入口语概念与字词向量检索、接续历史、四个本机领域规划策略、预览重排、失败替代路径、并行只读检查和调用预算。办公文件及剪辑可回传首份成功输出，不自动重试写入。
+- test_desk_planning 4 项和任务、协作、办公相关 55 项通过。领域协作使用本地规则，模型规划仍走原有审批。并发限 2–4 个只读适配器，超时在请求返回时检查。

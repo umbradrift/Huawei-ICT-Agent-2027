@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
+from time import monotonic
 from threading import Lock
 from uuid import uuid4
 
@@ -152,7 +153,7 @@ class Session:
                 raise ValueError("该工具不支持文件交接。")
             if source > count:
                 earlier = self.catalog.tools[planned[source-count-1]["tool"]]
-                if earlier.mode != "create" and earlier.key not in {"download", "find", "locate_game"}:
+                if earlier.mode != "create" and earlier.key not in {"download", "find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip"}:
                     raise ValueError("引用的前序工具不生成文件或候选。")
             elif not self.file_count(self.s["results"][source-1]):
                 raise ValueError("没有可用的文件交接结果。重新打开后请重新选择搜索候选。")
@@ -222,7 +223,11 @@ class Session:
 
     def think(self, ask, cancel=lambda: False):
         self.require("ready")
+        deadline = monotonic()+self.s.get("seconds",180)
         for _ in range(10):
+            if self.s.get("decisions",0)>=self.s.get("calls",40) or monotonic()>=deadline:
+                self.change("budget",state="paused",error="任务请求或本轮时间达到上限，请核对预算。")
+                return
             if cancel():
                 self.pause()
                 return
@@ -236,6 +241,9 @@ class Session:
                 response = None
             except Exception:
                 self.change("offline", state="paused", error="模型请求失败，请核对端点或使用本机工具。")
+                return
+            if monotonic()>=deadline:
+                self.change("budget",state="paused",error="本轮超时，返回的计划未采用。")
                 return
             if cancel():
                 self.pause()
@@ -331,7 +339,7 @@ class Session:
             raise ValueError("此工具不能交接。")
         self.claim()
         self.change("handoff", state="verify")
-        open_panel(item["tool"])
+        return open_panel(item["tool"])
 
     def reconcile(self, success, text):
         self.require("verify", "running")
