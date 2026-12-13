@@ -46,3 +46,19 @@ class Materials(unittest.TestCase):
         data = m.enhance(page(),0,"eng",lambda:None)["searchable.pdf"]
         self.assertIn("2026",PdfReader(BytesIO(data)).pages[0].extract_text())
         self.assertIn("双面 1 张",m.printing(data,"1"))
+
+    def test_skew_and_size(self):
+        from src.assistant.catalog import Context
+        image = Image.new("L",(640,400),"white")
+        for y in range(20,360,36):
+            ImageDraw.Draw(image).text((10,y),"Test for automatic scan alignment of printed text",fill="black",font_size=22)
+        self.assertEqual(m.skew(image),0)
+        self.assertAlmostEqual(m.skew(image.rotate(3,fillcolor=255)),-3,delta=.5)
+        with self.assertRaises(ValueError):
+            m.compress(Context(None),"a.png",page(),1024)
+        buf = BytesIO()
+        image.convert("RGB").save(buf,"PDF")
+        data = buf.getvalue()+b" "*25000
+        kb = len(data)//1024-2
+        out = m.compress(Context(None),"test.pdf",data,kb)
+        self.assertLessEqual(len(out["result.pdf"]),kb*1024)

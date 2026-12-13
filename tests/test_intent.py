@@ -55,3 +55,41 @@ class Intent(unittest.TestCase):
         task = Session(self.db,build(),self.db.load(task.s["id"]))
         self.assertEqual(without(task,0)[1]["source"],1)
         self.assertEqual([p["tool"] for p in without(task,1)],["hardware","health"])
+
+    def test_combined_and_new_intents(self):
+        for goal,expected in [
+            ("帮我整理下载文件夹，三个月以前的安装包单独放，重复文件先给我看看，不要删除，操作之前备份。",
+             ["backup","file_manager"]),
+            ("不要备份，再整理桌面",["file_manager"]),
+            ("整理文件夹，别做备份",["file_manager"]),
+            ("帮我压缩图片到500KB",["daily_lab"]),
+            ("生成可检索PDF",["daily_lab"]),
+            ("我想查一下游戏的长帧对齐",["system_lab"]),
+            ("整理项目环境并分析依赖",["app_lab"]),
+            ("继续华为比赛那个项目",["projects"])]:
+            task = self.make(goal)
+            self.assertEqual([p["tool"] for p in propose(task)],expected)
+        from src.desk.flows import route
+        task = self.make("不联网，查找报告")
+        task.change("studio",route="agentarts")
+        self.assertEqual(route(task),"offline")
+
+    def test_backup_changed_blocks_handoff(self):
+        from src.assistant.outputs import publish
+        from src.assistant.catalog import Context
+        task = self.make("先备份再整理桌面")
+        task.plan(propose(task))
+        root = self.db.path.parent
+        out = publish(Context(root,destination=root,token="a"*32),{"a.txt":b"ok"},"test")
+        task.record(out)
+        (Path(out.receipt["root"])/"a.txt").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            task.handoff(lambda key:self.fail("modified backup accepted"))
+        self.assertEqual(task.s["state"],"review")
+
+    def test_partial_evidence(self):
+        task = self.make("先备份再整理桌面")
+        task.plan([step("backup")])
+        task.record(Output("完成备份"))
+        task.decide({"action":"finish","answer":"完成","evidence":[1]})
+        self.assertEqual(task.s["state"],"ask")

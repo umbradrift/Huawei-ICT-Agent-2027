@@ -218,6 +218,13 @@ class Session:
                     or len(set(refs)) != len(refs) or bool(ok) != bool(refs)):
                 raise ValueError("请引用真实完成的证据编号。")
             answer = short(reply["answer"], 1500) if ok else "没有可核实的完成结果。请补充线索或重新规划。"
+            from ..desk.intent import intent
+            _,_,_,backup_first,requested = intent(s)
+            if ok and backup_first and "file_manager" in requested:
+                completed = {r["tool"] for r in s["results"] if r["id"] in refs}
+                if not {"backup","file_manager"} <= completed:
+                    self.change("partial",state="ask",question="先备份再整理的两步证据尚不完整。请核对剩余步骤。",error="")
+                    return
             if ok:
                 self.change("finish", state="done", answer=answer, refs=refs, error="")
             else:
@@ -345,6 +352,9 @@ class Session:
         item = self.s["queue"][0]
         if self.validate(item).mode != "panel":
             raise ValueError("此工具不能交接。")
+        if item["tool"]=="file_manager":
+            from ..desk.intent import verify_backup
+            verify_backup(self.s)
         self.claim()
         self.change("handoff", state="verify")
         return open_panel(item["tool"])

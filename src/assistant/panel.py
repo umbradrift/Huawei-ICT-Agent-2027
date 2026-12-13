@@ -360,13 +360,13 @@ class TaskCenter:
                 session.change("prune",queue=steps,state="review" if steps else "ready")
 
     def local_plan(self):
-        from ..desk.intent import compare
+        from ..desk.intent import compare,clarify
         session = self.require()
         session.require("ready","review","paused","ask")
         steps = planning.propose(session)
         if not steps:
             if not session.s["queue"] and not session.s["results"]:
-                session.change("clarify",state="ask",question="请补充要处理的文件、软件或目标结果，并明确允许的操作。")
+                session.change("clarify",state="ask",question=clarify(session.s))
                 return self.note()
             raise ValueError("没有明确可用的新步骤，请核对目标或用 AI 规划。")
         text = compare(session,steps)
@@ -628,6 +628,12 @@ class TaskCenter:
         session.require("review")
         item = session.s["queue"][0]
         tool = session.validate(item)
+        if tool.key=="file_manager":
+            from ..desk.intent import intent
+            if intent(session.s)[3] and not confirm(self.window,"确认备份范围",
+                    "将重新读取备份核对完整性。请确认备份覆盖准备整理的文件；如有遗漏请取消。\n"+
+                    "\n".join(str(r["receipt"].get("root","")) for r in session.s["results"] if r["tool"]=="backup")):
+                return
         ctx = self.context(item, tool)
         if not ctx:
             return

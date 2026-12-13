@@ -1,6 +1,5 @@
 """Interactive measurement, reproducible incident reports and development preflight."""
 from datetime import datetime
-from pathlib import Path
 
 from ..assistant.outputs import inputs
 from ..assistant.panel import confirm

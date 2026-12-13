@@ -43,7 +43,6 @@ class Dashboard:
         self.goal = ttk.Entry(bar,font=("Microsoft YaHei UI",12))
         self.goal.pack(side="left",fill="x",expand=True,ipady=4)
         self.goal.bind("<Return>",lambda _:self.run(self.create))
-        self.goal.bind("<KeyRelease>",lambda event:self.run(self.search) if event.keysym!="Return" else None)
         self.goal.bind("<Control-Return>",lambda _:self.run(self.launch))
         self.button(bar,"创建任务",self.create)
         self.button(bar,"模型与管理",self.admin)
@@ -51,7 +50,8 @@ class Dashboard:
         links.pack(fill="x")
         for label,key in [("流程","studio"),("项目","projects"),("看屏提问","sight"),("资料检索","archive_desk"),("提醒","agenda"),
                           ("恢复现场","checkpoint"),("操作示范","demonstrate"),("任务验收","acceptance")]:
-            self.button(links,label,lambda k=key:self.host.open_task_panel(self.root,k,""))
+            self.button(links,label,lambda k=key:self.host.open_task_panel(
+                self.root,k,self.goal.get()[:4000] if k in ("projects","studio") else ""))
         self.button(links,"刷新",self.refresh)
         pane = ttk.Panedwindow(pad,orient="horizontal")
         pane.pack(fill="both",expand=True,pady=(14,0))
@@ -67,7 +67,7 @@ class Dashboard:
                                 font=("Microsoft YaHei UI",10),selectbackground="#126c67")
         self.tools.pack(fill="both",expand=True,pady=6)
         self.tools.bind("<Double-1>",lambda _:self.run(self.launch))
-        self.goal.bind("<KeyRelease>",lambda _:self.search())
+        self.goal.bind("<KeyRelease>",lambda event:self.run(self.search) if event.keysym!="Return" else None)
         self.button(left,"打开所选工具",self.launch)
         self.button(left,"说明",self.manual)
         top = ttk.Frame(right)

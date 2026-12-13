@@ -132,6 +132,33 @@ def jpeg(data,kb):
     raise ValueError("无法满足目标大小。")
 
 
+VIDEO = {".mp4",".mkv",".mov",".avi",".webm"}
+
+
+def compress(ctx,name,data,kb):
+    from ..assistant.documents import encode_media
+    from ..study.pdf import process
+    if not 1<=kb<=128*1024:
+        raise ValueError("目标大小须在 1 KiB 至 128 MiB 之间。")
+    limit = kb*1024
+    ext = Path(name).suffix.lower()
+    if len(data)<=limit:
+        raise ValueError("原文件已经满足目标体积，无需压缩。")
+    if ext in VIDEO:
+        for quality in (28,34,40):
+            ctx.check()
+            out,body = encode_media(ctx,name,data,"video",compact=quality)
+            if len(body)<=limit:
+                return {out:body}
+    elif ext==".pdf":
+        outputs = process(data,"压缩",check=ctx.check)
+        if sum(map(len,outputs.values()))<=limit:
+            return outputs
+    else:
+        return jpeg(data,min(kb,30000))
+    raise ValueError("未达到目标体积，未写入文件。可缩小页码范围或先剪辑视频。")
+
+
 def printing(data,pages):
     from pypdf import PdfReader
     from ..study.pdf import selection
@@ -147,6 +174,21 @@ def printing(data,pages):
             w,h = h,w
         rows.append(f"第 {i+1} 页 · {w:.0f} × {h:.0f} mm · "+("横向" if w>h else "纵向"))
     return f"单面 {len(rows)} 张 · 双面 {(len(rows)+1)//2} 张\n"+"\n".join(rows)
+
+
+def skew(gray):
+    """Estimate small text skew from row projections. Keep weak detections unchanged."""
+    from PIL import Image
+    small = gray.copy()
+    small.thumbnail((640,640))
+    mask = small.point(lambda p:255 if p<145 else 0)
+    def score(angle):
+        img = mask.rotate(angle)
+        profile = img.resize((1,img.height),resample=Image.Resampling.BOX).tobytes()
+        return sum((a-b)**2 for a,b in zip(profile,profile[1:]))
+    base = score(0)
+    best,angle = max((score(n/2),n/2) for n in range(-8,9))
+    return angle if best>base*1.25 and best>500 else 0
 
 
 def enhance(data,turn,lang,check):
@@ -165,6 +207,9 @@ def enhance(data,turn,lang,check):
         small.thumbnail((320,320))
         bg = small.filter(ImageFilter.GaussianBlur(9)).resize(img.size)
         clean = ImageOps.autocontrast(ImageChops.subtract(img,bg,scale=1,offset=220),cutoff=1)
+        angle = skew(clean)
+        if angle:
+            clean = clean.rotate(angle,expand=True,fillcolor=255)
         buf = BytesIO()
         clean.save(buf,format="PNG")
         proc = subprocess.run([program("tesseract"),"stdin","stdout","-l",lang,"--dpi","200","pdf"],

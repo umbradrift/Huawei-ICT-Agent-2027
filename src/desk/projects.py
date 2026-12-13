@@ -145,7 +145,18 @@ class Projects(Desk):
         goal = self.db.get("milestone",self.project,latest[0][0])["next"] if latest else ""
         value = self.ask("创建项目任务，核对后再用于规划",goal)
         if value:
+            active = [(title,data["body"]) for _,title,data,_ in notes(self.db,self.project)
+                      if data["source"]=="本人确认"]
+            note = None
+            if active and self.agree("从已确认的项目线索中选一条作为本次任务偏好？"):
+                i = self.choose("选择一条偏好，取消跳过",[t for t,_ in active])
+                if i is not None:
+                    note = self.ask("核对偏好，作为用户补充保存在任务中，联网规划前会预览。",active[i][1][:600])
+                    if note and (not note.strip() or len(note)>600):
+                        raise ValueError("补充限 600 字。")
             task = Session.create(self.tasks,build(),value)
+            if note:
+                task.note(note)
             self.bind("task",task.s["id"])
             self.open(task)
 

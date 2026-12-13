@@ -14,6 +14,10 @@ ROUTES = {"default":"继承工作台","auto":"本机优先，复杂任务沿用�
 
 
 def route(session,team=False):
+    from .intent import intent
+    text,denied,_,_,_ = intent(session.s)
+    if "network" in denied or re.search("仅本机|只在本机|离线规划|离线处理",text):
+        return "offline"
     mode = session.s.get("route","default")
     if mode=="auto" and not team and not session.s["hints"] and not session.s["results"]:
         suggestions = propose(session)

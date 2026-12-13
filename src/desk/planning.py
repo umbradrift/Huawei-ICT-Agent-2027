@@ -50,7 +50,7 @@ def specialists(text):
     def files():
         if re.search(r"压缩包|解压|zip",text,re.I):
             yield step("archives",{"action":"extract"})
-        if re.search("收拾|归类|文件夹.*整理|整理.*桌面",text):
+        if re.search("收拾|归类|文件夹.*整理|整理.{0,10}(?:桌面|目录|文件夹)",text):
             yield step("file_manager")
         if re.search("找不到|昨天写|不见了",text):
             yield step("recover")
@@ -73,7 +73,7 @@ def specialists(text):
                 yield step("game_patch")
             if re.search("闪退|崩溃",text):
                 yield step("game_crash")
-            if re.search("卡|帧|性能|流畅",text):
+            if re.search("卡|帧|性能|流畅",text) and not re.search("长帧对齐|掉帧对齐|帧时间对齐",text):
                 yield step("performance")
                 yield step("tune")
                 yield step("trial")

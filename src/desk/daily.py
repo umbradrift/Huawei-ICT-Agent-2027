@@ -17,7 +17,7 @@ class Daily(Desk):
         groups = {
             "submit_pack":[("从通知生成检查表",self.pack),("选文件打包",lambda:self.pack(True))],
             "daily_lab":[("批量改名副本",self.rename),("图片比较",self.photos),("格式与编码",self.encoding),
-                         ("扫描件增强",self.scan),("图片限体积",self.compress),("打印检查",self.printing)],
+                         ("扫描件增强",self.scan),("按体积压缩",self.compress),("打印检查",self.printing)],
             "clip_lab":[("添加剪贴板文字",self.clip),("截图识别",self.read_image),("去重拼接",self.join),
                         ("识别列",lambda:self.join(True)),("复制结果",self.copy),("清空",self.clear)]}
         others = [(name,lambda k=k:self.view(k)) for k,name in
@@ -98,12 +98,16 @@ class Daily(Desk):
                              lambda:m.enhance(next(iter(inputs(ctx,types,1,30*MIB).values())),turn*90,lang,self.check))
 
     def compress(self):
-        ctx = self.files(PICTURES)
+        types = set(PICTURES)|m.VIDEO|{".pdf"}
+        ctx = self.files(types)
         if ctx:
-            kb = self.ask("目标大小 KiB，JPEG 副本不保留透明度","500")
+            kb = self.ask("目标大小 KiB，图片转 JPEG、视频转 MP4、PDF 尝试无损压缩","500")
             if kb:
-                self.save_output("图片压缩",f"{ctx.inputs[0]} → ≤ {kb} KiB",
-                                 lambda:m.jpeg(next(iter(inputs(ctx,PICTURES,1,24*MIB).values())),int(kb)))
+                ctx.cancel = self.stop.is_set
+                def work():
+                    name,data = next(iter(inputs(ctx,types,1).items()))
+                    return m.compress(ctx,name,data,int(kb))
+                self.save_output("压缩副本",f"{ctx.inputs[0]} → ≤ {kb} KiB\n图片不保留透明度，视频仅取首路画面及音频，PDF 重写可能影响签名。",work)
 
     def printing(self):
         ctx = self.files({".pdf"})

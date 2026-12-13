@@ -29,7 +29,7 @@ def period(query,now):
     if days:
         day = midnight-timedelta(days=now.weekday()+(days if "上周" in query else 0))
         return day.timestamp(),(day+timedelta(days=7)).timestamp()
-    if "最近" in query or "刚才" in query:
+    if "最近" in query or "刚才" in query or "近期" in query:
         return (now-timedelta(days=7)).timestamp(),now.timestamp()+1
     return 0,float("inf")
 
@@ -41,7 +41,7 @@ def search(root,query,check,now=None):
     exts = set().union(*(value for label,value in KINDS.items() if label in query))
     terms = re.findall(r"[「《“]([^」》”]+)[」》”]",query)
     if not terms:
-        clean = re.sub("今天|昨天|前天|晚上|上午|下午|刚才|最近|上周|本周|我|那个|帮忙|帮|写的|下载的|找一下|查找|找|在哪[里儿]?|文件|那份|那张|的|[？?，。]|"+"|".join(KINDS)," ",query)
+        clean = re.sub("今天|昨天|前天|晚上|上午|下午|刚才|近期|最近|上周|本周|我|那个|帮忙|帮|写的|下载的?|找一下|查找|找|在哪[里儿]?|文件|那份|那张|的|[？?，。]|"+"|".join(KINDS)," ",query)
         terms = clean.split()
     for path,info in scan(root,errors):
         check()

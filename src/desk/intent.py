@@ -17,20 +17,24 @@ def intent(state):
     text = "，".join([state["goal"],*state.get("notes",[])])
     denied = set(state["denied"])
     order = {}
+    positive_backup = False
     for k,pat in NAMES.items():
         for match in re.finditer(pat,text):
             before = text[max(0,match.start()-18):match.start()]
             if NEG.search(before):
                 denied.add(k)
                 order.pop(k,None)
-            elif k not in denied:
-                order[k] = match.start()
+            else:
+                if k=="backup":
+                    positive_backup = True
+                if k not in denied:
+                    order[k] = match.start()
     if "backup" in denied:
         denied.update(["saves","migration"])
     if "tune" in denied:
         denied.update(["trial","game_config","settings"])
     if "network" in denied:
-        denied.update(["webdesk","browser","download","game_online"])
+        denied.update(["webdesk","browser","download","game_online","vision","installer","game_news"])
     only = re.findall(r"只(?:要|需要)?(?:看|查|检查|找|读)([^。，,；\n]*)",text)
     scope = None
     if only:
@@ -44,6 +48,8 @@ def intent(state):
     prerequisite = bool(re.search(r"(?:先|提前|首先|之前|前先)(?:进行|做|给我|帮我|完整|自动|一份|\s){0,3}备份|备份.{0,9}(?:后|再|然后)",text))
     if "backup" in order and "file_manager" in order:
         prerequisite |= order["backup"] < order["file_manager"] and "再" in text
+    if not positive_backup:
+        prerequisite = False
     return text,denied,scope,prerequisite,order
 
 
@@ -69,9 +75,31 @@ def check(state,item,prior=()):
             raise ValueError("用户要求先备份。请先完成并核对备份范围。")
 
 
+def verify_backup(state):
+    from ..assistant.outputs import verified_files
+    if not intent(state)[3]:
+        return
+    for row in reversed(state["results"]):
+        if row["tool"]=="backup" and row["status"] in OK:
+            if not row["receipt"].get("files"):
+                raise ValueError("没有可验证的备份文件，请重新备份。")
+            verified_files(row["receipt"])
+            return
+    raise ValueError("缺少已完成的备份。")
+
+
 def extras(state):
     from ..assistant.tasks import step
     text,_,scope,_,_ = intent(state)
+    for target,pattern in [
+        ("projects",r"继续.{0,20}项目|项目工作空间|项目进度|回到项目"),
+        ("daily_lab",r"压缩(?:图片|视频|PDF)|(?:图片|视频|PDF)压缩|图片限体积|可检索\s*PDF|扫描件增强|打印预检|照片查重|相似照片|编码修复|改名副本"),
+        ("clip_lab",r"剪贴板.{0,4}(拼接|整理|去重)|截图转表格"),
+        ("system_lab",r"长帧对齐|帧时间对齐|掉帧对齐|资源趋势|故障复现|后台归因|崩溃事件"),
+        ("app_lab",r"分析依赖|项目环境|配置迁移|场景模式"),
+        ("studio",r"编辑流程|自动化流程|流程编辑|流程评测")]:
+        if re.search(pattern,text,re.I):
+            yield step(target,why="按目标打开专项窗口，操作前再核对参数")
     if scope=={"processes"} or re.search(r"(?:看|查).{0,5}后台占用",text):
         yield step("processes",{"sort":"memory" if "内存" in text else "cpu"})
     if scope=={"space"}:
@@ -87,6 +115,17 @@ def extras(state):
             yield step("find",{"keyword":quoted[1] if quoted else found[0]},why="在所选目录按名称查找")
     if "打包" in text and "提交" not in text:
         yield step("archives",{"action":"pack"})
+
+
+def clarify(state):
+    text,denied,_,first,_ = intent(state)
+    if first and "backup" in denied:
+        return "先备份和限制备份的要求同时存在，请说明需要备份与排除的文件，或新建目标。"
+    if re.search("文件|查找|报告|帮我找",text):
+        return "提供一个文件名片段即可，例如「数据库实验」。目录稍后在本机选择。"
+    if re.search("卡|崩溃|闪退|出错",text):
+        return "哪个应用出了问题？请补充软件名和最近一次出现问题的场景。"
+    return "希望得到什么结果？请补充目标对象和允许的操作。"
 
 
 def arrange(session,items):

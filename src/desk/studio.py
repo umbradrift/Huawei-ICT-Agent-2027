@@ -217,7 +217,14 @@ class Studio(Desk):
         self.run(lambda:flows.benchmark(self.catalog),self.show)
 
     def stats(self):
-        self.show(control.metrics(self.tasks))
+        from ..memory_history import entries
+        rows = entries(self.service.memory_path)
+        count = sum(row["ratings"] for row in rows)
+        hits = sum(row["wins"] for row in rows)
+        saved = sum(row["saved"] for row in rows)
+        memory = (f"有效记忆中获正向评价 {hits}/{count} · 相对基线少用 {saved} 次规划请求"
+                  if count else "暂无已评价的有效记忆。")
+        self.show(control.metrics(self.tasks)+"\n\n"+memory+"\n人工评价不能代表检索召回率。")
 
 
 def open_panel(owner,host,key,goal):

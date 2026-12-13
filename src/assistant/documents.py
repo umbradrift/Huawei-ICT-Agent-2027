@@ -118,12 +118,17 @@ def transcode(ctx, action):
     return publish(ctx, {fmt: result}, "已转换媒体")
 
 
-def encode_media(ctx, name, data, action):
+def encode_media(ctx, name, data, action, *, compact=None):
     fmt, options = {
         "audio": ("track.mp3", ["-vn", "-c:a", "libmp3lame", "-b:a", "160k"]),
         "video": ("compressed.mp4", ["-c:v", "libx264", "-preset", "fast", "-crf", "26", "-c:a", "aac"]),
         "subtitles": ("subtitles.srt", ["-map", "0:s:0", "-c:s", "srt"]),
     }[action]
+    if compact is not None:
+        if action!="video" or compact not in (28,34,40):
+            raise ValueError("压缩档位无效。")
+        options = ["-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","fast",
+                   "-crf",str(compact),"-c:a","aac","-b:a","80k"]
     with TemporaryDirectory() as tmp:
         source = Path(tmp) / ("source" + Path(name).suffix.lower())
         source.write_bytes(data)
