@@ -3,6 +3,7 @@ from io import BytesIO
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import tkinter as tk
 from tkinter import ttk
@@ -249,7 +250,7 @@ class Sight(Center):
         def work():
             data = communication.record(8,self.stop.is_set)
             self.check()
-            return communication.transcribe(data,self.check)
+            return re.sub(r"\[\d+:\d+\]\s*","",communication.transcribe(data,self.check))
         self.run(work,lambda t:self.question.insert("end"," "+t))
 
     def ocr(self):

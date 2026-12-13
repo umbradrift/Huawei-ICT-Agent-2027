@@ -597,7 +597,12 @@ def main():
     except ImportError:
         root = tk.Tk()
     else:
-        root = TkinterDnD.Tk()
+        try:
+            root = TkinterDnD.Tk()
+        except (RuntimeError,tk.TclError):
+            if tk._default_root is not None:
+                tk._default_root.destroy()
+            root = tk.Tk()
     data = Path(os.environ["LOCALAPPDATA"]) / "ICTAgent" / "game-captures.sqlite3"
     CaptureApp(root, CaptureLibrary(data), args.capture_fkey)
     root.mainloop()

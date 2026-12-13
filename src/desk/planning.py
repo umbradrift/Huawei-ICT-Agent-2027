@@ -29,7 +29,8 @@ CONCEPTS = (
 def vector(text, key=""):
     values = Counter(text[i:i+2] for i in range(len(text)-1))
     for n,(pattern,keys) in enumerate(CONCEPTS):
-        if key in keys.split() if key else re.search(pattern,text):
+        matched = key in keys.split() if key else re.search(pattern,text)
+        if matched:
             values[n] = 12
     norm = math.sqrt(sum(v*v for v in values.values())) or 1
     return {k:v/norm for k,v in values.items()}

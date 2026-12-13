@@ -237,6 +237,10 @@ class TaskCenter:
                 lines += ["", "本机相关记忆 · 在「记忆与经验」中选择引用"] + self.recommendations
             if s["state"] == "done" and frequent(self.db):
                 lines += ["", "发现重复使用的参数，可在「记忆与经验 → 偏好候选」核对保存。"]
+            if s["state"]=="done":
+                from ..desk.proactive import candidates
+                if next(candidates(s),None):
+                    lines.append("发现可能的长期偏好，可从工作台「时间线与记忆建议」提取核对。")
             if s["state"] == "review" and s["queue"]:
                 source = s["queue"][0]["source"]
                 if source and not self.active.file_count(s["results"][source-1]):

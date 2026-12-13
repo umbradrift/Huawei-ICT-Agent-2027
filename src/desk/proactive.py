@@ -5,6 +5,7 @@ from queue import SimpleQueue
 from threading import Thread
 import re
 import time
+import tkinter as tk
 from tkinter import filedialog, simpledialog, ttk
 
 from .. import memory_history as memory
@@ -32,14 +33,28 @@ def start(host,bar):
                 notices.put(-1)
             host.stopping.wait(20)
 
+    previous = 0
+
     def poll():
+        nonlocal previous
         while not notices.empty():
             count = notices.get()
             button.configure(text=f"提醒 · {count}" if count>=0 else "提醒服务异常")
-            if count>0 and host.root.state()!="withdrawn":
-                button.state(["pressed"])
-            else:
-                button.state(["!pressed"])
+            if count>previous:
+                top = tk.Toplevel(host.root)
+                top.overrideredirect(True)
+                top.attributes("-topmost",True)
+                def inspect(window=top):
+                    window.destroy()
+                    open_panel(host.root,host,"agenda")
+                ttk.Button(top,text=f"电脑助手 · {count} 条待处理提醒  ›",padding=14,command=inspect).pack()
+                top.update_idletasks()
+                x = max(0,top.winfo_screenwidth()-top.winfo_reqwidth()-30)
+                y = max(0,top.winfo_screenheight()-top.winfo_reqheight()-70)
+                top.geometry(f"+{x}+{y}")
+                top.after(8000,top.destroy)
+            if count>=0:
+                previous = count
         if not host.stopping.is_set():
             host.root.after(2000,poll)
     Thread(target=watch,daemon=True).start()
@@ -130,10 +145,16 @@ class Agenda(Center):
         i = select_one(self.w,"待处理",[f"{stamp(r['stamp'])} · {r['action']} · {r['label']}" for r in rows])
         if i is not None:
             row = rows[i]
-            action = select_one(self.w,row["label"],["标为已读","转到任务中心并标为已读"])
+            action = select_one(self.w,row["label"],["标为已读","转到任务中心并标为已读",
+                                                       "生成本机计划并标为已读"])
             if action is not None:
                 if action:
-                    TaskCenter(self.w,self.host,row["label"])
+                    from ..assistant.tasks import Session
+                    center = TaskCenter(self.w,self.host)
+                    center.load(Session.create(center.db,center.catalog,row["label"]))
+                    center.render()
+                    if action==2:
+                        center.run(center.local_plan)
                 self.store.accept(row["id"])
                 self.refresh()
 

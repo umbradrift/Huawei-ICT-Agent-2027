@@ -31,7 +31,11 @@ class SightTests(TestCase):
     @skipUnless(shutil.which("tesseract"),"Install tesseract")
     def test_local_ocr(self):
         scene = Image.new("RGB",(620,130),"white")
-        ImageDraw.Draw(scene).text((25,10),"WINDOW HELP",font=ImageFont.truetype("DejaVuSans.ttf",60),fill="black")
+        try:
+            font = ImageFont.truetype("DejaVuSans.ttf",60)
+        except OSError:
+            font = ImageFont.load_default(size=60)
+        ImageDraw.Draw(scene).text((25,10),"WINDOW HELP",font=font,fill="black")
         result = subprocess.run(["tesseract","stdin","stdout","-l","eng"],input=png(scene),
                                 check=True,capture_output=True,timeout=30)
         self.assertIn(b"WINDOW",result.stdout)
