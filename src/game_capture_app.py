@@ -583,7 +583,12 @@ def main():
     if sys.platform != "win32":
         parser.exit(1, "游戏截图需要交互式 Windows 桌面会话。\n")
     ct.windll.user32.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
-    root = tk.Tk()
+    try:
+        from tkinterdnd2 import TkinterDnD
+    except ImportError:
+        root = tk.Tk()
+    else:
+        root = TkinterDnD.Tk()
     data = Path(os.environ["LOCALAPPDATA"]) / "ICTAgent" / "game-captures.sqlite3"
     CaptureApp(root, CaptureLibrary(data), args.capture_fkey)
     root.mainloop()

@@ -363,3 +363,8 @@
 
 - 智能工作台加入定时、目录元数据、程序启停及资源条件观察，规则支持暂停与移除。助手运行时轮询，任务投递收件箱等待核对。支持课程提醒、历史时间线、任务关联、偏好候选及冲突合并。
 - test_desk_rules、test_assistant_machine、test_assistant_tasks、test_assistant_memory 共 36 项通过。真实进程切换与托盘体验待 Windows 验收，未创建系统服务。
+
+## 第八批 71–80 · 框选与交互
+
+- 智能工作台增加单窗口采集、图片拖入、指向或框选、OCR、文档和语音输入、教学框、同窗口新帧比较、放大与朗读。模型输出只显示；外发前预览范围和文字。
+- test_desk_sight、test_game_capture、test_assistant_media 共 18 项通过，含英文 OCR。真实中文模型、麦克风、SAPI、拖放和 Windows 图形采集待验收。
