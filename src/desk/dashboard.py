@@ -53,6 +53,10 @@ class Dashboard:
             self.button(links,label,lambda k=key:self.host.open_task_panel(
                 self.root,k,self.goal.get()[:4000] if k in ("projects","studio") else ""))
         self.button(links,"刷新",self.refresh)
+        from .awareness import open_observer
+        extras = ttk.Frame(pad)
+        extras.pack(fill="x",pady=(5,0))
+        self.button(extras,"环境感知",lambda:open_observer(self))
         pane = ttk.Panedwindow(pad,orient="horizontal")
         pane.pack(fill="both",expand=True,pady=(14,0))
         left = ttk.Frame(pane,padding=4)
