@@ -55,6 +55,7 @@ def flow(state,catalog):
 def metrics(journal):
     recent = journal.recent()
     counts,tools = Counter(),Counter()
+    elapsed = []
     calls,manual,ok,measured,times = 0,0,0,0,[]
     for key,_,state,_ in recent:
         s = journal.load(key)
@@ -62,6 +63,8 @@ def metrics(journal):
         calls += s.get("decisions",0)
         for row in s["results"]:
             tools[row["tool"]] += 1
+            if "elapsed_ms" in row:
+                elapsed.append(row["elapsed_ms"])
             if row["status"] in ("confirmed","unconfirmed"):
                 manual += 1
             if row["status"] not in ("withdrawn","undo_pending"):
@@ -74,6 +77,7 @@ def metrics(journal):
                       " · ".join(f"{STATES[k]} {v}" for k,v in counts.items()),
                       f"步骤成功或用户确认 {ok}/{measured} · {rate(ok)}    人工核对占比 {rate(manual)}",
                       f"规划响应均值 {mean(times):.0f} ms · {len(times)} 个有效样本" if times else "暂无规划耗时样本",
+                      f"直接执行耗时均值 {mean(elapsed):.0f} ms · {len(elapsed)} 步" if elapsed else "暂无直接执行耗时。",
                       "不统计已撤回项。核对占比不等于所有人工操作占比，结果质量仍需人工验收。",
                       "常用工具",*[f"{k}    {n}" for k,n in tools.most_common(15)]])
 

@@ -59,3 +59,42 @@ class Planning(unittest.TestCase):
         once(out)
         self.assertEqual(len(self.s.s["results"]),1)
         self.assertEqual(self.s.s["state"],"review")
+
+    def test_agents_can_only_propose_scoped_steps(self):
+        from src.desk.team import briefs,collaborate
+        requests = briefs(self.s,["system","files","game"])
+        barrier = threading.Barrier(3)
+        def agent(request):
+            barrier.wait(3)
+            if request["group"]=="files":
+                return {"action":"plan","steps":[step("hardware")]}
+            tool = next(m for m in request["manuals"] if not m["args"])
+            return {"action":"plan","steps":[step(tool["id"])]}
+        collaborate(self.s,requests,agent,"test",lambda:False,approved=True)
+        self.assertEqual(self.s.s["state"],"review")
+        self.assertEqual(len(self.s.s["queue"]),2)
+        self.assertFalse(self.s.s["results"])
+        self.assertIn("files",self.s.s["error"])
+        self.assertEqual(self.s.s["decisions"],3)
+
+    def test_team_limits(self):
+        from src.desk.team import briefs,collaborate
+        requests = briefs(self.s,["game","files"])
+        invoke = Mock()
+        with self.assertRaises(ValueError):
+            collaborate(self.s,requests,invoke,"test",lambda:False)
+        self.s.note("更改计划")
+        with self.assertRaises(ValueError):
+            collaborate(self.s,requests,invoke,"test",lambda:False,approved=True)
+        self.s.change("limit",calls=1)
+        with self.assertRaises(ValueError):
+            briefs(self.s,["game","files"])
+        invoke.assert_not_called()
+
+    def test_opt_in_replan_never_retries(self):
+        self.s.change("limit",recovery=1)
+        self.s.plan([step("hardware"),step("backup")])
+        self.s.record(Output("failed",status="failed"))
+        self.assertEqual(self.s.s["state"],"review")
+        self.assertEqual(self.s.s["queue"][0]["tool"],"checkup")
+        self.assertEqual(len(self.s.s["results"]),1)

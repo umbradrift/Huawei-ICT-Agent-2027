@@ -104,6 +104,7 @@ class TaskCenter:
         controls = self.bar()
         self.button(controls,"本机拆解或重排",self.local_plan)
         self.button(controls,"并行只读检查",self.parallel)
+        self.button(controls,"多领域协作",self.team)
         self.button(controls,"任务预算",self.budget)
         self.button(controls,"接续历史任务",self.continue_task)
         self.status = tk.StringVar()
@@ -289,15 +290,43 @@ class TaskCenter:
         if self.active is not None and old is not self.active and self.active.s["state"] in ("ask","ready","review","paused"):
             self.note()
 
+    def team(self):
+        from ..desk.team import briefs,collaborate
+        from .catalog import GROUPS
+        session = self.require()
+        session.require("ready")
+        names = list(GROUPS)
+        raw = simpledialog.askstring("并行规划","填写领域编号，空格分隔，按所填顺序合并。\n"+"\n".join(
+            f"{i+1} · {GROUPS[k]}" for i,k in enumerate(names)),parent=self.window)
+        if not raw:
+            return
+        ids = list(map(int,raw.split()))
+        if any(i<1 or i>len(names) for i in ids):
+            raise ValueError("请选择列出的编号。")
+        requests = briefs(session,[names[i-1] for i in ids])
+        mode = os.getenv("ICT_PLANNER","direct").strip()
+        if mode not in ("agentarts","direct"):
+            raise ValueError("请核对规划模式。")
+        endpoint = Runtime.configured() if mode=="agentarts" else chat_endpoint()
+        if confirm(self.window,"批准本轮领域规划，结果只生成待核对步骤",
+                   f"{endpoint.base} · {endpoint.model} · {len(ids)} 次请求\n"+
+                   json.dumps(requests,ensure_ascii=False,indent=2)):
+            def invoke(data):
+                if mode=="agentarts":
+                    return endpoint.invoke(session.s["id"],data)
+                return structured(endpoint,PROMPT,data)
+            self.background(lambda:collaborate(session,requests,invoke,mode,self.stop.is_set,approved=True))
+
     def budget(self):
         session = self.require()
         data = Form(self.window,"任务资源预算，已发出的请求等待返回",[
             ("calls","累计规划请求上限 1–100",str(session.s.get("calls",40)),1),
             ("seconds","单轮规划秒数 5–900",str(session.s.get("seconds",180)),1),
-            ("workers","并行只读检查上限 2–4",str(session.s.get("workers",3)),1)]).result
+            ("workers","并行检查及领域上限 2–4",str(session.s.get("workers",3)),1),
+            ("recovery","失败时自动生成替代计划，0 关或 1 开",str(session.s.get("recovery",0)),1)]).result
         if data:
             values = {k:int(v) for k,v in data.items()}
-            if not (1<=values["calls"]<=100 and 5<=values["seconds"]<=900 and 2<=values["workers"]<=4):
+            if not (1<=values["calls"]<=100 and 5<=values["seconds"]<=900 and 2<=values["workers"]<=4 and values["recovery"] in (0,1)):
                 raise ValueError("预算范围无效。")
             session.change("limits",**values)
 
@@ -385,7 +414,7 @@ class TaskCenter:
             options = [(r["id"], f"#{r['id']}  {r['fact']}") for r in previous]
             for i, prior in enumerate(session.s["queue"], len(session.s["results"])+1):
                 before = self.catalog.tools[prior["tool"]]
-                if before.mode == "create" or before.key in {"download", "find", "locate_game"}:
+                if before.mode == "create" or before.key in {"download", "find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip"}:
                     options.append((i, f"#{i}  计划中的 {before.title}"))
             if options:
                 n = select_one(self.window, "输入来源", ["重新选择文件"] + [label for _, label in options])

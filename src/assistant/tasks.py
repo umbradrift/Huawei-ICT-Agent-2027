@@ -314,6 +314,7 @@ class Session:
 
     def _perform(self, item, tool, ctx, token):
         ctx.token = token
+        started = monotonic()
         try:
             if item["source"]:
                 from .outputs import verified_files
@@ -333,7 +334,7 @@ class Session:
         if result.status == "unconfirmed":
             self.change("verify_effect", state="verify", pending=result.fact)
             return
-        self.record(result, pause=ctx.cancel())
+        self.record(result, pause=ctx.cancel(), elapsed=round(1000*(monotonic()-started)))
 
     def handoff(self, open_panel):
         self.require("review")
@@ -357,13 +358,15 @@ class Session:
         self.require("review")
         self.record(Output("用户拒绝该步骤。" + (short(text, 500) if text else ""), status="denied"))
 
-    def record(self, output, pause=False):
+    def record(self, output, pause=False, elapsed=None):
         self.require("running", "verify", "review")
         s = self.s
         item = s["queue"][0]
         n = len(s["results"])+1
         row = dict(id=n, step=item, tool=item["tool"], fact=output.fact[:1200], metrics=output.metrics,
                    status=output.status, receipt=output.receipt, at=datetime.now(timezone.utc).isoformat())
+        if elapsed is not None:
+            row["elapsed_ms"] = elapsed
         remaining = s["queue"][1:] if output.status in COMPLETE else []
         message = ""
         if (any(q["source"] == n for q in remaining) and
@@ -375,6 +378,12 @@ class Session:
         self.change("result", state=state, results=s["results"]+[row], queue=remaining, denied=denied,
                     error=message, token="", pending="")
         self.private[n] = output.local
+        if state=="ready" and s.get("recovery") and output.status in ("failed","missing"):
+            from ..desk.planning import ALTERNATIVES
+            key = ALTERNATIVES.get(item["tool"])
+            if key and key in self.catalog.tools and key not in denied and n<40 and not any(
+                    previous["tool"]==key for previous in self.s["results"]):
+                self.plan([step(key,why="上一步失败或证据不足，替代路径需重新核对。")])
         if output.candidates:
             self.candidates[n] = output.candidates
 
