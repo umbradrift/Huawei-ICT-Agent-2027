@@ -26,14 +26,40 @@ def grams(value):
     return {value[i:i+2] for i in range(len(value)-1)} or {value}
 
 
-def path_scores(rows, anchors, depth=2):
+def explicit_tags(query,rows,labels=None):
+    """Prefer a named project/device over a shorter name embedded in it."""
+    known = set()
+    for row in rows:
+        known.update(labels[row["id"]] if labels is not None else tags(row))
+    spans = defaultdict(list)
+    for tag in known:
+        kind,_,name = tag.partition("=")
+        if kind=="主题" or len(name)<2 or name not in query:
+            continue
+        start = query.find(name)
+        while start!=-1:
+            end = start+len(name)
+            if not (name[-1].isdigit() and query[end:end+1].isdigit()):
+                spans[kind].append((start,-end,tag))
+            start = query.find(name,end)
+    matches = set()
+    for group in spans.values():
+        last_end = 0
+        for _,negative_end,tag in sorted(group):
+            if -negative_end>last_end:
+                last_end = -negative_end
+                matches.add(tag)
+    return matches
+
+
+def path_scores(rows, anchors, depth=2, labels=None):
     if not 1 <= depth <= 3:
         raise ValueError("关联深度为一至三层。")
     links = defaultdict(list)
     by_id = {}
     for row in rows:
         key = row["id"]
-        by_id[key] = tags(row)
+        by_id[key] = labels[key] if labels is not None else tags(row)
         for tag in by_id[key]:
             links[tag].append(key)
     paths = {key:() for key in anchors if key in by_id}
@@ -74,6 +100,7 @@ class Index:
         self.rows = entries(path)
         self.vectors = {}
         self.tokens = {}
+        self.labels = {row["id"]:tags(row) for row in self.rows}
         if self.rows:
             with closing(sqlite3.connect(path)) as db:
                 columns = {r[1] for r in db.execute("PRAGMA table_info(memories)")}
@@ -92,16 +119,24 @@ class Index:
             return []
         rows = [r for r in self.rows if r["expires"] is None or r["expires"] > now]
         skip = set(seen)
-        direct = {}
+        direct,matched = {},{}
         q = grams(query)
         v = unit_vector(self.embed(query)) if query else ()
         if anchor is None:
+            explicit = explicit_tags(query,rows,self.labels)
+            named = set()
+            for tag in explicit:
+                kind,_,name = tag.partition("=")
+                if (kind+"="+name in query or kind+":"+name in query or kind+"："+name in query
+                        or name+kind in query or kind+name in query):
+                    named.add(tag)
             for r in rows:
                 key = r["id"]
                 title, body = self.tokens[key]
                 hit = len(q & (title | body))/len(q)
                 exact = query in normalize(r["detail"]) or query in normalize(r["title"])
-                if not exact and hit < .08 and query not in r["topic"]:
+                entities = explicit & self.labels[key] if explicit else set()
+                if not entities and not exact and hit < .08 and query not in r["topic"]:
                     continue
                 d,t = self.vectors.get(key,(None,None))
                 fused = .60*similarity(v,d)+.40*similarity(v,t)
@@ -109,6 +144,9 @@ class Index:
                 days = max(0, now-(r["created"] or now))/86400
                 freshness = .78+.22/(1+days/90)
                 score = (.5*hit+.25*fused+.2*exact+.05*len(q & title)/len(q))
+                if entities:
+                    score += (.22*len(entities)+.2*len(entities & named))/len(explicit)
+                    matched[key] = "、".join(sorted(entities))
                 score *= (.75+.5*reliability)*freshness
                 if score >= .12:
                     direct[key] = score
@@ -116,7 +154,7 @@ class Index:
         else:
             skip.add(anchor)
             anchors = [anchor]
-        paths = path_scores(rows,anchors,depth)
+        paths = path_scores(rows,anchors,depth,self.labels)
         ranked = []
         for r in rows:
             key = r["id"]
@@ -127,6 +165,8 @@ class Index:
             if score:
                 reason = " → ".join(path) if path else (
                     "标题与正文联合匹配" if key in self.vectors else "本机字词匹配")
+                if key in matched:
+                    reason = "明确提及 "+matched[key]
                 ranked.append({**r,"relevance":round(score,4),"reason":reason,"hops":len(path)})
         top = max(10,min(50,ceil(len(rows)*.1))) if limit is None else max(1,min(50,limit))
         return sorted(ranked,key=lambda r:(-r["relevance"],-(r["created"] or 0),r["id"]))[:top]

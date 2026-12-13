@@ -37,3 +37,21 @@ class Recall(unittest.TestCase):
         self.add("记录1","项目=华为 这是一份需要明天继续提交的材料1")
         self.add("记录2","项目=华为 这是一份需要明天继续提交的材料2")
         self.assertEqual(similar(self.path)[0][0],"内容接近")
+
+    def test_explicit_entities(self):
+        self.add("通用资料","项目=华为 这份数据分析报告整理完毕")
+        best = self.add("竞赛记录","项目=华为云 上传前还需核对分析报告")
+        exact = self.add("另一个项目","项目=课程 华为云的数据分析报告整理完毕")
+        index = Index(self.path)
+        self.assertEqual(index.search("华为云的数据分析报告整理")[0]["id"],exact)
+        rows = index.search("华为云项目的数据分析报告整理")
+        self.assertEqual(rows[0]["id"],best)
+        self.assertIn("项目=华为云",rows[0]["reason"])
+
+    def test_numeric_prefix(self):
+        from src.assistant.recall import explicit_tags
+        self.add("样本甲","设备=电脑1")
+        self.add("样本乙","设备=电脑12")
+        self.assertEqual(explicit_tags("电脑12和电脑1",Index(self.path).rows),{"设备=电脑1","设备=电脑12"})
+        self.assertEqual(explicit_tags("电脑123",Index(self.path).rows),set())
+        self.assertEqual(explicit_tags("电脑12的日志",Index(self.path).rows),{"设备=电脑12"})
