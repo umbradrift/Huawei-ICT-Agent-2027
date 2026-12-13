@@ -111,10 +111,10 @@ class AgentPanel(Center):
         data = environment.capture(selected)
         self.save("scene",data,str(data))
 
-    def restore(self):
+    def restore(self, data=None):
         if self.reverse and not self.agree("新的恢复将替换上次窗口撤回记录，继续？"):
             return
-        data = self.read("scene")
+        data = data or self.read("scene")
         if not data or not self.agree("在本机匹配当前窗口与屏幕？"):
             return
         moves = environment.plan(data,self.select_window)

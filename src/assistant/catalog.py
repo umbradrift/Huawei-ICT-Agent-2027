@@ -89,7 +89,7 @@ class Catalog:
         def score(t):
             words = set(map(normalize, [t.key, t.title, *t.aliases.split()]))
             hits = sum(4 + min(len(w), 10) for w in words if w in q)
-            return relevance(q,t) + hits + sum(1 for w in words for i in range(len(w)-1) if w[i:i+2] in pairs)
+            return (250 if q in words else 0) + relevance(q,t) + hits + sum(1 for w in words for i in range(len(w)-1) if w[i:i+2] in pairs)
 
         ranked = sorted((t for t in self.tools.values() if not group or t.group == group),
                         key=score, reverse=True)

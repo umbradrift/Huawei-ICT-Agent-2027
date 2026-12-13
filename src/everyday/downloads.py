@@ -30,6 +30,12 @@ def category(url):
     return "其他"
 
 
+def archive_name(url,digest):
+    name = Path(unquote(urlsplit(url).path)).name
+    stem = re.sub(r"[^a-zA-Z0-9一-鿿_-]+","_",name).strip("_")[:70] or "file"
+    return f"{category(url)}/{digest[:10]}-{stem}.download"
+
+
 class Downloads:
     def __init__(self, path):
         self.path = path
@@ -183,7 +189,7 @@ class Downloads:
             status = "duplicate" if receipt else "done"
             if not receipt:
                 ctx = Context(self.path.parent, destination=job["folder"], token=token, cancel=stop)
-                result = publish(ctx, {category(job["url"]) + "/payload.download": data}, "下载完成")
+                result = publish(ctx, {archive_name(job["url"],digest): data}, "下载完成")
                 if result.status != "ok":
                     raise ValueError("输出未通过校验，请核对 ICT-" + token)
                 receipt = result.receipt

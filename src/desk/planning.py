@@ -40,7 +40,7 @@ def relevance(query, tool):
         return 0
     q = vector(query)
     card = vector((tool.title+tool.aliases+" "+tool.result).casefold(),tool.key)
-    return 180*sum(value*q.get(k,0) for k,value in card.items())
+    return sum((180 if isinstance(k,int) else 5)*value*q.get(k,0) for k,value in card.items())
 
 
 def specialists(text):
