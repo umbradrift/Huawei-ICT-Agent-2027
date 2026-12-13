@@ -247,10 +247,8 @@ class TaskCenter:
                 from ..desk.proactive import candidates
                 if next(candidates(s),None):
                     lines.append("发现可能的长期偏好，可从工作台「时间线与记忆建议」提取核对。")
-            if s["state"] == "review" and s["queue"]:
-                source = s["queue"][0]["source"]
-                if source and not self.active.file_count(s["results"][source-1]):
-                    lines += ["", "临时搜索候选已失效。请用「补充或改计划」重新选择文件。"]
+            if s["state"] in ("review", "paused") and self.active.expired_searches():
+                lines += ["", "临时搜索候选已失效。点「重试」可保留后续步骤，重新选择目录和文件。"]
             if s["error"]:
                 lines += ["", s["error"]]
             if s["question"]:
@@ -708,6 +706,14 @@ class TaskCenter:
 
     def retry(self):
         s = self.require()
+        if s.s["state"] in ("review", "paused") and (expired := s.expired_searches()):
+            detail = "\n".join(f"#{n}  {s.catalog.tools[item['tool']].title}  {item['args']}"
+                               for n, item in expired.items())
+            if confirm(self.window, "重新安排查找，保留后续步骤",
+                       detail + "\n只更新待审计划。需重新选择目录和候选文件，后续步骤逐项确认。"):
+                self.continuous.set(False)
+                s.refresh_searches()
+            return
         s.require("ready", "paused")
         if len(s.s["results"]) >= 40 or s.s["queue"]:
             raise ValueError("已有待办或已达步数上限。")

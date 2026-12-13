@@ -173,8 +173,36 @@ def without(session,index):
     return remaining
 
 
-def summary(session):
+def evidence_issue(row):
+    """Local-only check shared by the review screen and the final decision."""
     from ..assistant.outputs import verified_files
+    if row["tool"] in {"find", "locate_game"} and row["metrics"].get("count") == 0:
+        return "未找到目标"
+    if row["receipt"].get("files"):
+        try:
+            verified_files(row["receipt"])
+        except (ValueError, OSError, KeyError, TypeError):
+            return "输出已变更或无法核验"
+    elif row["tool"] in {"backup", "restore"}:
+        return "缺少可校验的文件清单"
+    return ""
+
+
+def finish_issue(state, refs):
+    rows = [r for r in state["results"] if r["id"] in refs]
+    _, _, _, first, requested = intent(state)
+    if first and "file_manager" in requested:
+        # A later backup cannot establish that a previous operation was protected.
+        if not any(b["tool"] == "backup" and b["id"] < m["id"]
+                   for m in rows if m["tool"] == "file_manager" for b in rows):
+            return "先备份再整理的两步证据尚不完整。请核对剩余步骤。"
+    for row in rows:
+        if issue := evidence_issue(row):
+            return f"结果 #{row['id']} {issue}。请核对实际结果，补充说明或重新安排步骤。"
+    return ""
+
+
+def summary(session):
     s = session.s
     text,denied,scope,first,order = intent(s)
     lines = ["限制 · "+("、".join(sorted(denied)) or "无明确禁用工具")]
@@ -186,15 +214,10 @@ def summary(session):
     for row in s["results"]:
         reason = row["status"]
         if reason in OK:
-            try:
-                if row["receipt"].get("files"):
-                    verified_files(row["receipt"])
-                if row["tool"]=="find" and row["metrics"].get("count")==0:
-                    reason = "未找到目标"
-                else:
-                    valid.add(row["tool"])
-            except (ValueError,OSError):
-                reason = "输出已变更，请复核"
+            if issue := evidence_issue(row):
+                reason = issue + "，请复核"
+            else:
+                valid.add(row["tool"])
         lines.append(f"#{row['id']} {row['tool']} · {reason}")
     for i,item in enumerate(s["queue"],len(s["results"])+1):
         dep = f" ← #{item['source']}" if item["source"] else ""

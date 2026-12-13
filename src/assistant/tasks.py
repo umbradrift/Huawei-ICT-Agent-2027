@@ -165,6 +165,10 @@ class Session:
 
     def plan(self, steps, model=False, recipe=False):
         self.require("ready")
+        self._validate_plan(steps, model, recipe)
+        self.change("plan", queue=deepcopy(steps), state="review", error="", turns=0)
+
+    def _validate_plan(self, steps, model, recipe):
         if (type(steps) is not list or not 1 <= len(steps) <= (40 if recipe else 4)
                 or len(self.s["results"]) + len(steps) > 40):
             raise ValueError("一次计划 1 至 4 步，每项任务最多 40 步。")
@@ -181,7 +185,44 @@ class Session:
             if model and sum(self.signature(row["step"]) == signature for row in self.s["results"]) >= 2:
                 raise ValueError("相同操作已尝试两次，请改用其他方法或询问用户。")
             seen.add(signature)
-        self.change("plan", queue=deepcopy(steps), state="review", error="", turns=0)
+
+    def expired_searches(self):
+        """Only local, ephemeral folder searches can be offered again after reopening."""
+        rows = self.s["results"]
+        missing = {}
+        for item in self.s["queue"]:
+            source = item["source"]
+            if not 1 <= source <= len(rows):
+                continue
+            row = rows[source-1]
+            if (row["status"] == "ok" and row["tool"] in {"find", "locate_game"}
+                    and not self.file_count(row) and row["step"]["source"] == 0):
+                missing[source] = row["step"]
+        return missing
+
+    def refresh_searches(self):
+        """Rebuild references in one journal revision. Never perform or restore grants."""
+        self.require("review", "paused")
+        missing = self.expired_searches()
+        if not missing:
+            raise ValueError("没有需重新查找的候选。")
+        count = len(self.s["results"])
+        if count + len(self.s["queue"]) + len(missing) > 40:
+            raise ValueError("重新查找将超出 40 步，请先移除不需要的分支。")
+        queue, remap = [], {}
+        for index, item in enumerate(deepcopy(self.s["queue"]), count+1):
+            source = item["source"]
+            if source in missing and source not in remap:
+                original = missing[source]
+                queue.append(step(original["tool"], deepcopy(original["args"]),
+                                  why=f"重新查找 #{source} 的候选，请重新选择目录与文件。"))
+                remap[source] = count + len(queue)
+            item["source"] = remap.get(source, source)
+            queue.append(item)
+            remap[index] = count + len(queue)
+        self._validate_plan(queue, model=False, recipe=True)
+        self.change("refresh_searches", queue=queue, state="review", error="", turns=0,
+                    branch=self.s.get("branch", {}))
 
     @staticmethod
     def signature(item):
@@ -218,14 +259,12 @@ class Session:
                     or len(set(refs)) != len(refs) or bool(ok) != bool(refs)):
                 raise ValueError("请引用真实完成的证据编号。")
             answer = short(reply["answer"], 1500) if ok else "没有可核实的完成结果。请补充线索或重新规划。"
-            from ..desk.intent import intent
-            _,_,_,backup_first,requested = intent(s)
-            if ok and backup_first and "file_manager" in requested:
-                completed = {r["tool"] for r in s["results"] if r["id"] in refs}
-                if not {"backup","file_manager"} <= completed:
-                    self.change("partial",state="ask",question="先备份再整理的两步证据尚不完整。请核对剩余步骤。",error="")
-                    return
             if ok:
+                from ..desk.intent import finish_issue
+                issue = finish_issue(s, refs)
+                if issue:
+                    self.change("partial", state="ask", question=issue, error="", answer="", refs=[])
+                    return
                 self.change("finish", state="done", answer=answer, refs=refs, error="")
             else:
                 self.change("no_evidence", state="ask", question=answer, error="")
