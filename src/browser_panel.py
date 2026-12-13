@@ -2,6 +2,7 @@
 import os
 from tkinter import messagebox
 
+from .screenshot_assistant import OVERRIDES
 from .browser_task import BrowserScope, run_browser_task
 from .desktop_forms import Form, chat_endpoint, structured
 from .playwright_browser import launch_browser
@@ -25,9 +26,9 @@ _BROWSER_INSTRUCTION = (
 
 
 def browser_auditor(endpoint):
-    if os.environ.get("ICT_BROWSER_AUDIT_BASE_URL"):
+    if "ICT_BROWSER_AUDIT" in OVERRIDES or os.environ.get("ICT_BROWSER_AUDIT_BASE_URL"):
         review = Endpoint.configured("ICT_BROWSER_AUDIT")
-    elif os.environ.get("ICT_SEARCH_AUDIT_BASE_URL"):
+    elif "ICT_SEARCH_AUDIT" in OVERRIDES or os.environ.get("ICT_SEARCH_AUDIT_BASE_URL"):
         review = Endpoint.configured("ICT_SEARCH_AUDIT")
     else:
         review = endpoint

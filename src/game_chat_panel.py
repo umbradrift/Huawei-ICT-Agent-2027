@@ -3,6 +3,7 @@ import os
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from .screenshot_assistant import OVERRIDES
 from .browser_panel import browser_auditor
 from .game_conversation import GameConversation, endpoint_model
 from .game_online import GameSourceCatalog
@@ -127,7 +128,7 @@ class GameChatPanel:
             return
         game, group, evidence = self.game, self.group, self.evidence
         try:
-            scope = "ICT_VISION" if evidence or not os.environ.get("ICT_CHAT_BASE_URL") else "ICT_CHAT"
+            scope = "ICT_VISION" if evidence or not ("ICT_CHAT" in OVERRIDES or os.environ.get("ICT_CHAT_BASE_URL")) else "ICT_CHAT"
             endpoint = Endpoint.configured(scope)
             embedding = Endpoint.configured("ICT_EMBEDDING") if self.use_memory.get() else None
             review = None

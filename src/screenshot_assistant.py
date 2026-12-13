@@ -24,6 +24,10 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+# Session overrides never enter os.environ, child processes or persistent storage.
+OVERRIDES = {}
+
+
 @dataclass(frozen=True)
 class Endpoint:
     base: str
@@ -32,9 +36,16 @@ class Endpoint:
 
     @classmethod
     def configured(cls, prefix):
+        if prefix in OVERRIDES:
+            return OVERRIDES[prefix]
         base = os.environ.get(prefix + "_BASE_URL", "").strip().rstrip("/")
         model = os.environ.get(prefix + "_MODEL", "").strip()
         key = os.environ.get(prefix + "_API_KEY", "").strip()
+        return cls.checked(base,model,key,prefix)
+
+    @classmethod
+    def checked(cls,base,model,key,prefix="ICT_CHAT"):
+        base = base.strip().rstrip("/")
         if not base or not model:
             raise ValueError(f"请配置 {prefix}_BASE_URL 和 {prefix}_MODEL。")
         parts = urlsplit(base)

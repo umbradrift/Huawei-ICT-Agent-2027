@@ -4,11 +4,12 @@ import os
 import tkinter as tk
 from tkinter import simpledialog, ttk
 
+from .screenshot_assistant import OVERRIDES
 from .screenshot_assistant import Endpoint
 
 
 def chat_endpoint():
-    return Endpoint.configured("ICT_CHAT" if os.environ.get("ICT_CHAT_BASE_URL") else "ICT_VISION")
+    return Endpoint.configured("ICT_CHAT" if ("ICT_CHAT" in OVERRIDES or os.environ.get("ICT_CHAT_BASE_URL")) else "ICT_VISION")
 
 
 def structured(endpoint, instruction, payload):

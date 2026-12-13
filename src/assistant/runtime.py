@@ -63,8 +63,15 @@ class Runtime:
 
     @classmethod
     def configured(cls):
+        from ..screenshot_assistant import OVERRIDES
+        if "AGENTARTS_RUNTIME" in OVERRIDES:
+            return OVERRIDES["AGENTARTS_RUNTIME"]
         url = os.getenv("AGENTARTS_RUNTIME_ENDPOINT", "").strip()
         secret = os.getenv("AGENTARTS_RUNTIME_API_KEY", "").strip()
+        return cls.checked(url,secret)
+
+    @classmethod
+    def checked(cls,url,secret):
         parts = urlsplit(url)
         if (parts.scheme != "https" or not parts.hostname or parts.username is not None or
                 parts.fragment or not re.fullmatch(r"/runtimes/[\w.-]+/invocations", parts.path) or

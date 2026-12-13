@@ -1,0 +1,9 @@
+{
+  "version": "ICT-extension-1",
+  "name": "硬件与负载对照",
+  "steps": [
+    {"tool": "hardware", "args": {}, "source": 0},
+    {"tool": "health", "args": {}, "source": 0},
+    {"tool": "processes", "args": {"sort": "cpu"}, "source": 0}
+  ]
+}

@@ -221,7 +221,7 @@ class Session:
         else:
             raise ValueError("不支持的动作或字段。")
 
-    def think(self, ask, cancel=lambda: False):
+    def think(self, ask, cancel=lambda: False, *, provider="direct"):
         self.require("ready")
         deadline = monotonic()+self.s.get("seconds",180)
         for _ in range(10):
@@ -234,7 +234,10 @@ class Session:
             try:
                 self.change("decision", decisions=self.s.get("decisions", 0)+1,
                             used_hints=sorted(set(self.s.get("used_hints", ())).union(self.s["hints"])))
+                started = monotonic()
                 response = ask(self.payload())
+                trace = dict(provider=provider,ms=round(1000*(monotonic()-started)),call=self.s["decisions"])
+                self.change("response",planner_trace=(self.s.get("planner_trace",[])+[trace])[-100:])
             except Conflict:
                 raise
             except json.JSONDecodeError:

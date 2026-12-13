@@ -347,15 +347,10 @@ class TaskCenter:
     def lookup(self):
         self.keys = []
         self.items.delete(0, "end")
-        page = 0
-        while True:
-            found = self.catalog.search(self.search.get()[:4000], page=page)
-            for card in found["cards"]:
-                self.keys.append(card["id"])
-                self.items.insert("end", f"{card['name']}  ·  {card['effect']}")
-            if not found["more"]:
-                break
-            page += 1
+        found = self.catalog.search(self.search.get()[:4000],all_cards=True)
+        for card in found["cards"]:
+            self.keys.append(card["id"])
+            self.items.insert("end", f"{card['name']}  ·  {card['effect']}")
         self.items.selection_set(0)
         self.describe()
 
@@ -428,7 +423,7 @@ class TaskCenter:
                 if mode == "agentarts":
                     return endpoint.invoke(session.s["id"], payload(data))
                 return structured(endpoint, PROMPT, payload(data))
-            self.background(lambda: session.think(ask, self.stop.is_set), True)
+            self.background(lambda: session.think(ask, self.stop.is_set, provider=mode), True)
 
     def vision(self, ctx):
         from io import BytesIO

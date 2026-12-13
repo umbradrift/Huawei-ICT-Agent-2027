@@ -89,11 +89,17 @@ class CaptureApp:
         self.busy = False
         self.overlay_visible = False
 
-        root.title("电脑助手 · 游戏与工具")
-        root.minsize(530, 470)
+        root.title("电脑助手 · 工作台")
+        self.initial_planner = os.getenv("ICT_PLANNER","direct")
+        root.geometry("1080x750")
+        root.minsize(820,570)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        body = ttk.Frame(root, padding=14)
-        body.pack(fill="both", expand=True)
+        self.tabs = ttk.Notebook(root)
+        self.tabs.pack(fill="both",expand=True)
+        home = ttk.Frame(self.tabs)
+        body = self.gallery_page = ttk.Frame(self.tabs,padding=14)
+        self.tabs.add(home,text="  智能工作台  ")
+        self.tabs.add(body,text="  游戏与截图  ")
         ttk.Label(body, text=f"回到游戏，按 Ctrl+Alt+F11 绑定，按 {self.key} 截图。").pack(anchor="w")
         self.target = tk.StringVar(value="尚未绑定游戏")
         ttk.Label(body, textvariable=self.target).pack(anchor="w", pady=(6, 0))
@@ -140,6 +146,8 @@ class CaptureApp:
         ttk.Button(vision_actions, text="回看记忆证据",
                    command=self.screenshot_panel.evidence).pack(side="left")
 
+        from .desk.dashboard import Dashboard
+        self.home = Dashboard(home,self)
         from .desk.proactive import start
         start(self,toolbar)
         self.overlay = tk.Toplevel(root)
@@ -336,6 +344,7 @@ class CaptureApp:
         return hwnd
 
     def show_gallery(self):
+        self.tabs.select(self.gallery_page)
         self.root.deiconify()
         self.root.lift()
 

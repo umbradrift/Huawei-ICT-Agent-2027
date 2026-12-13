@@ -76,7 +76,7 @@ class Catalog:
         self.tools[tool.key] = tool
         self.handlers[tool.key] = handler
 
-    def search(self, query, group="", page=0):
+    def search(self, query, group="", page=0, *, all_cards=False):
         if (type(query) is not str or len(query) > 4000 or not isinstance(group, str)
                 or group and group not in GROUPS or type(page) is not int or page < 0):
             raise ValueError("无效检索范围。")
@@ -94,8 +94,9 @@ class Catalog:
         ranked = sorted((t for t in self.tools.values() if not group or t.group == group),
                         key=score, reverse=True)
         start = 8 * page
+        page_rows = ranked if all_cards else ranked[start:start+8]
         return {"cards": [{"id": t.key, "name": t.title, "group": t.group, "effect": MODES[t.mode]}
-                          for t in ranked[start:start+8]], "more": len(ranked) > start+8}
+                          for t in page_rows], "more": len(ranked) > start+8}
 
     def require(self, key, args):
         if type(key) is not str or key not in self.tools:
