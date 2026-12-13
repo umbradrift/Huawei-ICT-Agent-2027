@@ -26,7 +26,8 @@ class Studio(Desk):
             [("从任务学习",self.learn),("保存修订",self.save),("套用修订",self.reuse),
              ("移除修订",lambda:self.delete("flow","local")),("创建待审任务",self.start)],
             [("简明 / 专业",self.toggle),("示范操作",lambda:self.view("demonstrate")),
-             ("学习软件",lambda:self.view("learn_app")),("评测",self.evaluate),("使用统计",self.stats)]])
+             ("学习软件",lambda:self.view("learn_app")),("评测",self.evaluate),
+             ("离线演练",self.rehearse),("使用统计",self.stats)]])
         self.w.geometry("960x720")
         self.text.configure(height=9)
         self.list.configure(height=12)
@@ -215,6 +216,12 @@ class Studio(Desk):
 
     def evaluate(self):
         self.run(lambda:flows.benchmark(self.catalog),self.show)
+
+    def rehearse(self):
+        from . import rehearsal
+        if confirm(self.w, "运行离线演练",
+                   "在临时目录生成样本、备份和恢复副本，结束后清理。使用脚本模拟规划，不访问账号或联网。"):
+            self.run(lambda: rehearsal.run(self.stop.is_set), lambda report: self.show(rehearsal.render(report)))
 
     def stats(self):
         from ..memory_history import entries
