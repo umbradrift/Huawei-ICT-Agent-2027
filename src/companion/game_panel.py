@@ -17,6 +17,7 @@ from .base import Center
 class GamePanel(Center):
     def __init__(self, parent, host, key):
         super().__init__(parent,host,GAMES[key][0])
+        self.key = key
         self.game = host.catalog.games.get(host.game_id)
         self.label = ttk.Button(self.line, command=lambda: self.call(self.choose))
         self.label.pack(side="left",padx=6)
@@ -50,6 +51,9 @@ class GamePanel(Center):
             "game_news":"按游戏检查补丁、活动与赛事的查阅时间。经授权检索后，仅追加经审核、有来源且内容变化的条目。",
         }.get(key,"选择游戏和授权目录，自动识别常用画质文件和 MOD 候选。输入版本与目标帧率后保存，更新前后选择相同目录。"))
 
+        if self.key=="game_news" and self.game:
+            self.age()
+
     def display_game(self):
         self.profile = self.video_state = None
         self.label.configure(text="选择游戏 · "+(self.game.name if self.game else "未选择"))
@@ -60,7 +64,10 @@ class GamePanel(Center):
         if i is not None:
             self.game = rows[i]
             self.display_game()
+            self.latest_net = ""
             self.show("已切换游戏，请重新采集。")
+            if self.key=="game_news":
+                self.age()
 
     def gid(self):
         if not self.game:
@@ -234,7 +241,7 @@ class GamePanel(Center):
                              lambda:{name:replay.render(path,stamp,start,seconds,self.check,clip=True)})
 
     def age(self):
-        self.show("\n".join(f"{TOPICS[t]} · {state} · {last} · {days} 天复查"
+        self.show("本机检查记录 · 点击查询增量并授权后才联网。\n"+"\n".join(f"{TOPICS[t]} · {state} · {last} · {days} 天复查"
                             for t,state,last,days in news.due(self.db,self.gid())))
 
     def sources(self):

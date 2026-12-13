@@ -232,3 +232,14 @@ class Collaboration(unittest.TestCase):
         self.assertFalse(restored.s["queue"])
         with self.assertRaises(ValueError):
             workflows.rollback(restored,[2,1],check,confirmed=True)
+
+    def test_chat_to_catalog_and_host(self):
+        from src.game_capture_app import CaptureApp
+        from src.companion import GAMES
+        host = Mock()
+        for key,(title,_) in {**GAMES,**AGENT}.items():
+            with self.subTest(key=key):
+                self.assertTrue(CaptureApp.local_request(host,title))
+                host.open_task_panel.assert_called_with(host.chat.window,key,title)
+                self.catalog.handlers[key](host,"owner","goal")
+                host.open_task_panel.assert_called_with("owner",key,"goal")

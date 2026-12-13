@@ -30,7 +30,7 @@ class Move:
                 "\n包含所选目录全部普通文件，请确认范围。\n\n"+"\n".join(n for n,_ in self.files))
 
 
-def prepare(folder, destination, check):
+def prepare(folder, destination, check, *, check_space=True):
     root, parent = root_path(folder), root_path(destination)
     if root == Path(root.anchor) or parent.is_relative_to(root):
         raise ValueError("请选择具体游戏目录，输出位置应在其外。")
@@ -52,7 +52,7 @@ def prepare(folder, destination, check):
                 total += info.st_size
             else:
                 raise ValueError("遇到特殊文件，停止。")
-    if not files or total>shutil.disk_usage(parent).free-16*MIB:
+    if not files or (check_space and total>shutil.disk_usage(parent).free-16*MIB):
         raise ValueError("未找到普通文件或目标空间不足。")
     launcher = "未识别启动器，请人工核对"
     if (root.parent.name.casefold()=="common" and root.parent.parent.name.casefold()=="steamapps"
@@ -114,6 +114,8 @@ def copy_game(plan, check, *, confirmed=False):
                 if stream_hash(saved,check)!=hashes[rel]:
                     raise ValueError("文件校验失败。")
         check()
+        if prepare(plan.root,plan.parent,check,check_space=False)!=plan:
+            raise ValueError("复制期间源目录清单或文件发生变化，请关闭游戏并重新预览。")
         guard(out)
         with (out/"manifest.json").open("x",encoding="utf8") as stream:
             json.dump(hashes,stream,ensure_ascii=False)

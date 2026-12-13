@@ -131,3 +131,25 @@ class GameWorkflows(unittest.TestCase):
         record["excerpt"] = ""
         with self.assertRaises(ValueError):
             save()
+
+    def test_source_updated_during_copy(self):
+        plan = transfer.prepare(self.game,self.root,check)
+        original = transfer.stream_hash
+
+        def new_file(*args):
+            value = original(*args)
+            (self.game/"update").touch()
+            return value
+        with patch.object(transfer,"stream_hash",side_effect=new_file), self.assertRaisesRegex(ValueError,"源目录清单"):
+            transfer.copy_game(plan,check,confirmed=True)
+        self.assertFalse(list(self.root.glob("ICT-game-*/manifest.json")))
+
+    def test_trials_are_scoped(self):
+        from src.performance_tuning import TuningLog
+        path = self.root/"perf.sqlite3"
+        log = TuningLog(path)
+        for game in ("own","other"):
+            log.begin(game,111,game+"-scene",90,30,{"aa":"on"},complete=True)
+        text = games.trials(path,"own")
+        self.assertIn("own-scene",text)
+        self.assertNotIn("other-scene",text)
