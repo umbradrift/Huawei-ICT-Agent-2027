@@ -17,6 +17,7 @@
 ## 文档
 
 - [离线演练与 AgentArts 联调交接](docs/agentarts-handoff.md)
+- [第十六、十七批 · 复合目标和本机交付（151–170）](docs/desktop-151-170.md)
 - [第十一至十五批与智能工作空间（101–150）](docs/desktop-101-150.md)
 - [智能工作台与第六至第十批（51–100）](docs/workbench.md)
 - [AI 开发规范](AGENTS.md)
