@@ -16,6 +16,7 @@
 - [常用工具第一批（01–10）与 Windows 验收步骤](docs/everyday.md)
 - [办公与学习第二批（11–20）与 Windows 验收步骤](docs/study.md)
 - [深度 Windows 系统能力第三批（21–30）与验收步骤](docs/system-tools.md)
+- [游戏分析与档案第四批、智能体协作第五批（31–50）及验收步骤](docs/companion.md)
 - [电脑助手与跨模块联合排查](docs/computer-agent.md)
 - [桌面工具与启动方式](docs/desktop-workflows.md)
 - [磁盘空间助手](docs/disk-space.md)

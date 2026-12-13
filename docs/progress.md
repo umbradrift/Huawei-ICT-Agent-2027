@@ -346,3 +346,10 @@
 - 接入配置与 MOD 差异、硬件和帧时间预算、崩溃线索、存档备份与迁移副本、网络样本、录像剪辑、比赛记录、手册增量检查和分游戏档案。
 - Linux 定向验证 test_game_workflows、test_game_online、test_game_performance、test_game_manuals、test_assistant_machine 共 39 项通过。临时文件实测 SHA-256 迁移、SQLite 隔离与 FFmpeg 采样剪辑，模拟界面与在线结果。
 - 待 Windows 实机验证启动器接管、实际性能传感器与网络采样，联网审核需配置端点。片段按画面变化筛选，更新版本由用户填写。
+
+## 2026-12-12 智能体协作第五批（41–50）与跨批验收
+
+- [游戏与协作说明](companion.md)覆盖 31–50。工具目录共 98 项，36 项本机直接处理，62 项交给专项窗口。新增引导式操作示范、版本手册、工作空间、跨应用资料流程、系统变化、结果复核、逆序撤回、偏好、模板和人工接管。
+- 实测 ZIP 解压至 Word 摘录与待办、记忆草稿交接，SQLite 暂停恢复、旧版本冲突、修改拦截和逆序移回。补测迁移过程中源目录新增文件，完整标记只在复核后写入。20 项的对话分流和任务中心路由均核对。
+- 第四、第五批去重后定向运行 94 项，93 项通过，1 项因缺少独立 AgentArts SDK 跳过。范围为 test_game_workflows、test_game_online、test_game_performance、test_game_manuals、test_companion_agent、test_desktop_experience、test_desktop_operator、test_assistant_tasks、test_assistant_machine、test_assistant_files、test_assistant_runtime。
+- Linux 下用模拟控件和窗口验证交互路径。后续按说明完成 Windows UIA、显示器与启动器实测，配置外部审核和向量端点后核对真实查阅及经验流程，另做 AgentArts 联调。没有发布线上站点。
