@@ -49,7 +49,7 @@ class Dashboard:
         self.button(bar,"模型与管理",self.admin)
         links = ttk.Frame(pad)
         links.pack(fill="x")
-        for label,key in [("项目","projects"),("看屏提问","sight"),("资料检索","archive_desk"),("提醒","agenda"),
+        for label,key in [("流程","studio"),("项目","projects"),("看屏提问","sight"),("资料检索","archive_desk"),("提醒","agenda"),
                           ("恢复现场","checkpoint"),("操作示范","demonstrate"),("任务验收","acceptance")]:
             self.button(links,label,lambda k=key:self.host.open_task_panel(self.root,k,""))
         self.button(links,"刷新",self.refresh)

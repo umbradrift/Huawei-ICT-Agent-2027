@@ -106,6 +106,8 @@ class Session:
         return cls(db, catalog, db.save(state, "create"))
 
     def change(self, kind, **updates):
+        if "queue" in updates and kind not in ("claim","result","parallel","studio"):
+            updates.setdefault("branch",{})
         self.s = self.db.save({**self.s, **updates}, kind)
 
     def require(self, *states):
@@ -376,9 +378,16 @@ class Session:
             remaining = []
             message = "本次没有可交接的文件，剩余计划已清空。"
         denied = s["denied"] + ([item["tool"]] if output.status == "denied" else [])
+        alternate = None
+        if s.get("branch") and not pause:
+            from ..desk.flows import fallback
+            alternate = fallback(self,output)
+            if alternate:
+                remaining = [alternate]
+                message = "命中流程条件，原后续步骤停止，替代步骤等待确认。"
         state = "paused" if pause or output.status == "stopped" else "review" if remaining else "ready"
         self.change("result", state=state, results=s["results"]+[row], queue=remaining, denied=denied,
-                    error=message, token="", pending="")
+                    error=message, token="", pending="", branch=s.get("branch",{}) if remaining and not alternate else {})
         self.private[n] = output.local
         if state=="ready" and s.get("recovery") and output.status in ("failed","missing"):
             from ..desk.planning import ALTERNATIVES

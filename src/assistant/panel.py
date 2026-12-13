@@ -191,6 +191,9 @@ class TaskCenter:
                 out.put(exc)
         def poll():
             if out.empty():
+                if self.active:
+                    from ..desk.flows import progress
+                    self.status.set("处理中 · "+progress(self.active.s).replace("\n"," · "))
                 self.window.after(100, poll)
                 return
             self.busy = False
@@ -232,7 +235,8 @@ class TaskCenter:
             s = self.active.s
             self.status.set(f"{STATES[s['state']]}  ·  {len(s['results'])} 条结果  ·  {len(s['queue'])} 步待处理"
                             f"  ·  引用 {len(s['hints'])} 条记忆  ·  规划请求 {s.get('decisions',0)} 次")
-            lines = [s["goal"], *s["notes"]]
+            from ..desk.flows import progress
+            lines = [s["goal"], *s["notes"],progress(s)]
             if s["state"]=="ready" and s["results"] and s["results"][-1]["status"] in ("failed","missing"):
                 lines.append("可用「本机拆解或重排」查看替代路径，原步骤不会重放。")
             if self.recommendations and s["state"] == "ready":
@@ -310,7 +314,10 @@ class TaskCenter:
         if any(i<1 or i>len(names) for i in ids):
             raise ValueError("请选择列出的编号。")
         requests = briefs(session,[names[i-1] for i in ids])
-        mode = os.getenv("ICT_PLANNER","direct").strip()
+        from ..desk.flows import route
+        mode = route(session,team=True)
+        if mode=="offline":
+            raise ValueError("本任务已选择本机规则，无法发送多领域请求。")
         if mode not in ("agentarts","direct"):
             raise ValueError("请核对规划模式。")
         endpoint = Runtime.configured() if mode=="agentarts" else chat_endpoint()
@@ -461,7 +468,11 @@ class TaskCenter:
     def think(self):
         session = self.require()
         session.require("ready")
-        mode = os.getenv("ICT_PLANNER", "direct").strip()
+        from ..desk.flows import route
+        mode = route(session)
+        if mode=="offline":
+            self.continuous.set(False)
+            return self.local_plan()
         if mode not in ("direct", "agentarts"):
             raise ValueError("ICT_PLANNER 应为 direct 或 agentarts。")
         endpoint = Runtime.configured() if mode == "agentarts" else chat_endpoint()

@@ -129,6 +129,8 @@ def parallel(session, context, *, approved=False):
     from dataclasses import replace
     from datetime import datetime, timezone
     session.require("review")
+    if session.s.get("branch"):
+        raise ValueError("含条件分支的计划请逐步核对执行。")
     batch = []
     for item in session.s["queue"][:session.s.get("workers",3)]:
         tool = session.validate(item)
