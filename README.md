@@ -12,6 +12,7 @@
 
 ## 文档
 
+- [第十一至十五批与智能工作空间（101–150）](docs/desktop-101-150.md)
 - [智能工作台与第六至第十批（51–100）](docs/workbench.md)
 - [AI 开发规范](AGENTS.md)
 - [赛事约束](docs/competition.md)
