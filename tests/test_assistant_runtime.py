@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 
 from src.assistant.catalog import Catalog, Tool
 from src.assistant.runtime import Runtime, create_app, decide, envelope
@@ -50,6 +51,50 @@ class AgentArtsTransport(unittest.TestCase):
         with self.assertRaises(ValueError):
             envelope({**self.payload, "results":[{"private":"local"}]})
 
+    def test_probe_match_and_replay(self):
+        rt = Runtime.checked("https://example.invalid/runtimes/demo/invocations?endpoint=dev", "sample")
+        previous = []
+        def receive(request, timeout):
+            self.assertEqual(request.full_url, rt.base)
+            payload = json.loads(request.data)
+            self.assertEqual(set(payload), {"version", "probe"})
+            self.assertRegex(payload["probe"], "^[0-9a-f]{32}$")
+            self.assertNotEqual(request.get_header("X-hw-agentarts-session-id"), payload["probe"])
+            previous.append(payload["probe"])
+            return io.BytesIO(json.dumps({"version": 1, "echo": previous[0]}).encode())
+        with patch("src.assistant.runtime.build_opener") as opener:
+            opener.return_value.open = receive
+            self.assertIn("回执匹配", rt.probe())
+            with self.assertRaisesRegex(ValueError, "未收到匹配"):
+                rt.probe()
+        self.assertNotEqual(previous[0], previous[1])
+
+    def test_gateway_diagnostics_redacted(self):
+        rt = Runtime.checked("https://example.invalid/runtimes/demo/invocations", "sample")
+        for code in (401,403,404,429,503):
+            with self.subTest(code=code), patch("src.assistant.runtime.build_opener") as opener:
+                opener.return_value.open.side_effect = HTTPError(rt.base, code, "private", {}, io.BytesIO())
+                with self.assertRaisesRegex(ValueError, str(code)) as failure:
+                    rt.probe()
+                self.assertNotIn("private", str(failure.exception))
+        with patch("src.assistant.runtime.build_opener") as opener:
+            opener.return_value.open.side_effect = URLError("private")
+            with self.assertRaisesRegex(ValueError, "连接失败"):
+                rt.probe()
+        for token in (" ", "Bearer example", "sample\r\nabc"):
+            with self.assertRaises(ValueError):
+                Runtime.checked(rt.base, token)
+
+    def test_bad_responses(self):
+        rt = Runtime.checked("https://example.invalid/runtimes/demo/invocations", "sample")
+        for value in (b"private", b"x"*65537, b"[]", b'{"version":true,"decision":{}}',
+                      b'{"version":1,"decision":null}', b'{"version":1,"error":"planner_unavailable"}'):
+            with patch("src.assistant.runtime.build_opener") as opener:
+                opener.return_value.open.return_value = io.BytesIO(value)
+                with self.assertRaises(ValueError) as failure:
+                    rt.invoke(self.task.s["id"],self.payload)
+                self.assertNotIn("private", str(failure.exception))
+
     def test_sdk_in_process(self):
         try:
             __import__("agentarts.sdk")
@@ -59,6 +104,18 @@ class AgentArtsTransport(unittest.TestCase):
             self.skipTest("install requirements-agentarts.txt in an isolated environment")
         from starlette.testclient import TestClient
         with TestClient(create_app(self.model)) as client:
+            self.assertEqual(client.get("/ping").json()["status"], "Healthy")
+            rt = Runtime.checked("https://example.invalid/runtimes/demo/invocations", "sample")
+            def route(request, timeout):
+                return io.BytesIO(client.post("/invocations",content=request.data,
+                    headers=dict(request.header_items())).content)
+            with patch("src.assistant.runtime.build_opener") as opener:
+                opener.return_value.open = route
+                self.assertIn("回执匹配", rt.probe())
+            for extra in ({"state":self.payload},{"probe":"bad"},{"version":True}):
+                payload = {"version":1,"probe":"a"*32,**extra}
+                self.assertIn("error",client.post("/invocations",json=payload).json())
+            self.model.chat_text.assert_not_called()
             response = client.post("/invocations", json=envelope(self.payload),
                                    headers={"X-Hw-Agentarts-Session-Id":self.task.s["id"]})
             self.assertEqual(response.status_code, 200)

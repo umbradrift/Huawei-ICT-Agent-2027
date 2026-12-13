@@ -221,7 +221,8 @@ class Admin(Center):
         self.catalog = build()
         self.bar()
         for title,fn in [("模型连接",self.configure),("规划模式",self.planner),("连接测试",self.probe),
-                         ("使用评测",self.stats),("数据与权限",self.privacy),("清除临时连接",self.clear)]:
+                         ("智果运行时自检",self.runtime_check),("使用评测",self.stats),
+                         ("数据与权限",self.privacy),("清除临时连接",self.clear)]:
             self.button(title,fn)
         self.bar()
         self.button("安装扩展",self.install)
@@ -279,11 +280,17 @@ class Admin(Center):
             os.environ["ICT_PLANNER"] = ["direct","agentarts"][value]
             self.status_view()
 
+    def runtime_check(self):
+        endpoint = Runtime.configured()
+        if confirm(self.w,"允许一次 AgentArts 运行时自检",endpoint.base+
+                   "\n仅发送协议版本和随机标识，无任务数据。运行时请求可能计费。"):
+            self.run(endpoint.probe,self.show)
+
     def probe(self):
         if os.getenv("ICT_PLANNER")=="agentarts":
             endpoint = Runtime.configured()
             work = lambda:control.probe(endpoint,self.catalog)
-            detail = "发送无用户数据的示例硬件任务与工具卡片。"
+            detail = "发送无用户数据的示例硬件任务与工具卡片。运行时及模型调用可能计费。"
         else:
             from ..desktop_forms import chat_endpoint
             endpoint = chat_endpoint()

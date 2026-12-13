@@ -12,7 +12,7 @@ from src.assistant.builtin import build
 from src.assistant.tasks import Session,step,Journal
 from src.assistant.runtime import Runtime
 from src.desk import control
-from src.desk.dashboard import Dashboard
+from src.desk.dashboard import Admin,Dashboard
 from src.desktop_forms import chat_endpoint
 from src.screenshot_assistant import Endpoint,OVERRIDES
 
@@ -81,6 +81,16 @@ class Console(unittest.TestCase):
         self.assertEqual((self.root/"Launch.cmd").read_text(),previous)
         subprocess.run([sys.executable,"-c","import src.game_capture_app; from src.assistant.builtin import build; build()"],
                        cwd=release,check=True)
+
+    def test_runtime_check_approval(self):
+        admin, endpoint = Mock(), Mock()
+        endpoint.base = "https://example.invalid/runtimes/demo/invocations"
+        with patch.object(Runtime,"configured",return_value=endpoint), \
+             patch("src.desk.dashboard.confirm",side_effect=[False,True]):
+            Admin.runtime_check(admin)
+            admin.run.assert_not_called()
+            Admin.runtime_check(admin)
+            admin.run.assert_called_once_with(endpoint.probe,admin.show)
 
     def test_dashboard(self):
         host = Mock()
