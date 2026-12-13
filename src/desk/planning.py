@@ -98,6 +98,10 @@ def propose(session):
     from ..assistant.tasks import step
     from .intent import arrange, extras
     s = session.s
+    from .objectives import parse, remaining
+    goals = parse(s)
+    if goals:
+        return remaining(session, goals)
     blocked = set(s["denied"]) | {r["tool"] for r in s["results"]}
     proposals = []
     if s["results"] and s["results"][-1]["status"] in ("missing","failed"):
@@ -109,6 +113,17 @@ def propose(session):
         if item["tool"] not in blocked:
             proposals.append(item)
     proposals = arrange(session,proposals)
+    if (any(p["tool"]=="backup" for p in proposals)
+            and re.search(r"(?:查找|找到|找出|搜文件).{0,60}?(?:再|然后|后|接着)备份", goal)):
+        previous = next((r for r in reversed(s["results"]) if r["tool"] in ("find","dated_find")), None)
+        if previous and previous["status"]=="ok":
+            if not session.file_count(previous):
+                chain = [previous["step"],step("backup",source=len(s["results"])+1,
+                         why="候选需重新核对，仅备份本次选择的文件。")]
+                return chain if len(s["results"])<=38 and arrange(session,chain)==chain else []
+            for p in proposals:
+                if p["tool"]=="backup":
+                    p["source"] = previous["id"]
     if not proposals:
         for card in session.catalog.search(goal)["cards"]:
             tool = session.catalog.tools[card["id"]]

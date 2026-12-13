@@ -6,7 +6,9 @@ NAMES = {
     "backup":r"备份|留个副本", "file_manager":r"整理|分类|归类|收拾|重命名|移动文件",
     "extract":r"解压", "pack":r"打包|压缩成", "tune":r"调优|调设置|调画质|调整设置|改设置|优化",
     "download":r"下载(?!文件夹|目录|的|记录)", "vision":r"截图|截屏|看屏",
-    "find":r"查找|找到|找文件|只找|搜文件", "network":r"联网|上网",
+    "find":r"查找|找到|找出|找文件|只找|搜文件", "network":r"联网|上网",
+    "report_pdf":r"(?i:转(?:换)?(?:成|为)?\s*pdf)", "fit_copy":r"压缩|压到",
+    "named_copy":r"按学号命名|改名|重命名", "versions_diff":r"对比正文|比较版本",
     "restore":r"还原|恢复备份", "translate":r"翻译", "word":r"排版",
 }
 NEG = re.compile(r"(?:不需要|不要|不用|禁止|无需|不许|别|不再|不允许|跳过|取消|不做|不进行|不)(?:帮我|自动|再|做|去|进行|先|要|给我|任何|\s){0,4}$")
@@ -29,6 +31,12 @@ def intent(state):
                     positive_backup = True
                 if k not in denied:
                     order[k] = match.start()
+    if "fit_copy" in denied or "report_pdf" in denied:
+        denied.add("compact_pdf")
+    if "find" in denied:
+        denied.add("dated_find")
+    if "pack" in denied or "fit_copy" in denied:
+        denied.add("checked_zip")
     if "backup" in denied:
         denied.update(["saves","migration"])
     if "tune" in denied:
@@ -57,6 +65,8 @@ def blocked(state,item):
     text,denied,scope,_,_ = intent(state)
     key = item["tool"]
     action = item["args"].get("action")
+    if key=="dated_find" and scope and "find" in scope and key not in denied:
+        return False
     if key in denied or scope is not None and key not in scope:
         return True
     if key=="archives" and (action in denied or action=="nested" and "extract" in denied):
@@ -108,7 +118,7 @@ def extras(state):
         yield step("project_search",why="查找授权范围中近期下载的文件")
     if re.search("提交前|材料清单|提交材料|检查表",text):
         yield step("submit_pack",why="先从通知提取材料要求，核对缺项")
-    if re.search("查找|找到|只找|找一下|帮我找|寻找",text):
+    if re.search("查找|找到|找出|只找|找一下|帮我找|寻找",text):
         found = re.search("实验报告|报告|论文|作业|文档|简历|课件",text)
         quoted = re.search(r"[“「《]([^”」》]{1,80})[”」》]",text)
         if quoted or found:
@@ -176,29 +186,37 @@ def without(session,index):
 def evidence_issue(row):
     """Local-only check shared by the review screen and the final decision."""
     from ..assistant.outputs import verified_files
-    if row["tool"] in {"find", "locate_game"} and row["metrics"].get("count") == 0:
+    if row["tool"] in {"find", "dated_find", "locate_game"} and row["metrics"].get("count") == 0:
         return "未找到目标"
     if row["receipt"].get("files"):
         try:
             verified_files(row["receipt"])
         except (ValueError, OSError, KeyError, TypeError):
             return "输出已变更或无法核验"
-    elif row["tool"] in {"backup", "restore"}:
+    elif row["tool"] in {"backup", "restore", "compact_pdf", "fit_copy", "report_pdf", "checked_zip", "named_copy"}:
         return "缺少可校验的文件清单"
     return ""
 
 
 def finish_issue(state, refs):
     rows = [r for r in state["results"] if r["id"] in refs]
-    _, _, _, first, requested = intent(state)
+    text, denied, _, first, requested = intent(state)
     if first and "file_manager" in requested:
         # A later backup cannot establish that a previous operation was protected.
         if not any(b["tool"] == "backup" and b["id"] < m["id"]
                    for m in rows if m["tool"] == "file_manager" for b in rows):
             return "先备份再整理的两步证据尚不完整。请核对剩余步骤。"
+    from .objectives import missing
+    if issue := missing(state, rows):
+        return issue
     for row in rows:
         if issue := evidence_issue(row):
             return f"结果 #{row['id']} {issue}。请核对实际结果，补充说明或重新安排步骤。"
+    if ("backup" not in denied and "find" in requested and "backup" in requested
+            and re.search(r"(?:查找|找到|找出|搜文件).{0,60}?(?:再|然后|后|接着)备份", text)):
+        searches = {r["id"] for r in rows if r["tool"] in {"find","dated_find"}}
+        if not any(r["tool"] == "backup" and r["step"]["source"] in searches for r in rows):
+            return "需要引用查找记录和使用其候选生成的备份。请核对剩余步骤。"
     return ""
 
 
@@ -210,6 +228,9 @@ def summary(session):
         lines.append("限于 "+"、".join(sorted(scope)))
     if first:
         lines.append("整理前须先备份，并人工核实覆盖范围。")
+    from .objectives import describe
+    if report := describe(s):
+        lines.append(report)
     valid = set()
     for row in s["results"]:
         reason = row["status"]

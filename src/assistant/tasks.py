@@ -18,7 +18,7 @@ PROMPT = """你是 Windows 任务规划器。只能返回以下一种 JSON 动�
 {"action":"search","group":"","query":"关键词","page":0} 检索目录，group 可留空。
 {"action":"expand","ids":["编号"]} 从当前卡片选 1 到 4 项查看说明。
 {"action":"plan","steps":[{"tool":"编号","args":{},"source":0,"why":"简短理由"}]}
-每次计划 1 到 4 步，只用已展开的工具。参数全部必填，数组中的字符串为枚举，两个整数为闭区间。
+每次计划 1 到 4 步，只用已展开的工具。逐项检查目标、限制和依赖，遗漏时继续规划或追问。总结时引用整条交付链。参数全部必填，数组中的字符串为枚举，两个整数为闭区间。
 source=0 表示由用户提供输入。接受文件的工具可引用 file_count 大于零的已有结果编号。搜索候选需用户逐次核对。同一计划可引用前一步将生成的结果，按已有结果数加步骤序号编号。
 可以先收集证据，再根据结果制定下一段计划。不要重复已完成或被拒绝的操作。
 {"action":"ask","question":"一个明确问题"} 缺少决定时提问。
@@ -97,6 +97,7 @@ class Session:
         self.db, self.catalog, self.s = journal, catalog, state
         self.private = {}
         self.candidates = {}
+        self.review_detail = ""
 
     @classmethod
     def create(cls, db, catalog, goal):
@@ -108,6 +109,8 @@ class Session:
     def change(self, kind, **updates):
         if "queue" in updates and kind not in ("claim","result","parallel","studio"):
             updates.setdefault("branch",{})
+        if "queue" in updates and kind not in ("pause", "resume"):
+            updates.setdefault("retry_tail", [])
         self.s = self.db.save({**self.s, **updates}, kind)
 
     def require(self, *states):
@@ -157,7 +160,7 @@ class Session:
                 raise ValueError("该工具不支持文件交接。")
             if source > count:
                 earlier = self.catalog.tools[planned[source-count-1]["tool"]]
-                if earlier.mode != "create" and earlier.key not in {"download", "find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip", "daily_lab", "submit_pack"}:
+                if earlier.mode != "create" and earlier.key not in {"download", "find", "dated_find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip", "daily_lab", "submit_pack"}:
                     raise ValueError("引用的前序工具不生成文件或候选。")
             elif not self.file_count(self.s["results"][source-1]):
                 raise ValueError("没有可用的文件交接结果。重新打开后请重新选择搜索候选。")
@@ -165,10 +168,10 @@ class Session:
 
     def plan(self, steps, model=False, recipe=False):
         self.require("ready")
-        self._validate_plan(steps, model, recipe)
+        self.validate_plan(steps, model, recipe)
         self.change("plan", queue=deepcopy(steps), state="review", error="", turns=0)
 
-    def _validate_plan(self, steps, model, recipe):
+    def validate_plan(self, steps, model, recipe):
         if (type(steps) is not list or not 1 <= len(steps) <= (40 if recipe else 4)
                 or len(self.s["results"]) + len(steps) > 40):
             raise ValueError("一次计划 1 至 4 步，每项任务最多 40 步。")
@@ -195,7 +198,7 @@ class Session:
             if not 1 <= source <= len(rows):
                 continue
             row = rows[source-1]
-            if (row["status"] == "ok" and row["tool"] in {"find", "locate_game"}
+            if (row["status"] == "ok" and row["tool"] in {"find", "dated_find", "locate_game"}
                     and not self.file_count(row) and row["step"]["source"] == 0):
                 missing[source] = row["step"]
         return missing
@@ -220,7 +223,7 @@ class Session:
             item["source"] = remap.get(source, source)
             queue.append(item)
             remap[index] = count + len(queue)
-        self._validate_plan(queue, model=False, recipe=True)
+        self.validate_plan(queue, model=False, recipe=True)
         self.change("refresh_searches", queue=queue, state="review", error="", turns=0,
                     branch=self.s.get("branch", {}))
 
@@ -376,11 +379,23 @@ class Session:
                     ctx.identities = dict(self.candidates[item["source"]])
                     if not ctx.inputs or any(path not in ctx.identities for path in ctx.inputs):
                         raise ValueError("请选择本次搜索范围内的候选。")
+            if tool.key == "versions_diff":
+                goal = self.s["goal"]
+                if "同名" in goal and len({Path(p).name.casefold() for p in ctx.inputs}) != 1:
+                    raise ValueError("请按目标选择同名文档。")
+                if ("两份" in goal or "2份" in goal) and len(ctx.inputs) != 2:
+                    raise ValueError("本次请只选择两份文档。")
             result = self.catalog.execute(tool.key, item["args"], ctx)
         except InterruptedError:
             result = Output("已停止，必要时核对本机输出。", status="stopped")
         except Exception as exc:
-            result = Output("该步骤失败，请核对输入、依赖和权限。", str(exc)[:500], status="failed")
+            from ..desk.execution import failure
+            result = Output(failure(exc), str(exc)[:500], status="failed")
+        if tool.key == "versions_diff" and result.status == "ok":
+            self.review_detail = result.local
+            self.change("compare_review", state="verify",
+                        pending="请在本机核对正文差异和定稿选择，再记录交接结果。若重开后明细已清除，请重新比对。")
+            return
         if result.status == "unconfirmed":
             self.change("verify_effect", state="verify", pending=result.fact)
             return
@@ -406,6 +421,7 @@ class Session:
         if s := self.s.get("withdrawal"):
             return self.resolve_withdrawal(s)
         self.record(Output(short(text, 500), status="confirmed" if success else "unconfirmed"))
+        self.review_detail = ""
 
     def reject(self, text=""):
         self.require("review")
@@ -435,7 +451,9 @@ class Session:
                 remaining = [alternate]
                 message = "命中流程条件，原后续步骤停止，替代步骤等待确认。"
         state = "paused" if pause or output.status == "stopped" else "review" if remaining else "ready"
+        retry = s["queue"] if output.status in ("failed","missing","stopped") and not remaining else []
         self.change("result", state=state, results=s["results"]+[row], queue=remaining, denied=denied,
+                    retry_tail=retry if len(retry)>1 else [],
                     error=message, token="", pending="", branch=s.get("branch",{}) if remaining and not alternate else {})
         self.private[n] = output.local
         if state=="ready" and s.get("recovery") and output.status in ("failed","missing"):

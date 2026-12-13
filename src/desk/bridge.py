@@ -90,7 +90,7 @@ def index(library,roots,language,check):
     return f"已索引 {len(rows)} 项。"+("部分项目不可读或已跳过。" if errors else "")
 
 
-def versions(ctx):
+def versions(ctx, *, sections=False):
     if not 2<=len(ctx.inputs)<=10:
         raise ValueError("请选 2–10 份同类文档。")
     docs = []
@@ -105,6 +105,23 @@ def versions(ctx):
         docs.append((stat.st_mtime_ns,str(path),sha256(data).hexdigest(),text.splitlines()))
     docs.sort()
     lines = ["最近修改候选 · "+docs[-1][1]+"（请核对内容，时间不能证明定稿）"]
+    if sections:
+        import re
+        fields = ("实验目的","实验原理","实验步骤","实验结果","实验分析","实验总结","实验结论")
+        lines.append("以下只检查章节关键词。缺少标题不代表缺少内容，请结合实际要求判断。")
+        scores = []
+        for _, path, _, body in docs:
+            content = "\n".join(body)
+            found = [k for k in fields if k in content]
+            draft = bool(re.search(r"待补充|待完成|待填写|TODO|占位符", content, re.I))
+            lines.append(f"{path} · {len(content)} 字 · " + ("、".join(found) or "未命中章节词")
+                         + (" · 有待补充标记" if draft else ""))
+            scores.append((not draft,len(found),path))
+        scores.sort(reverse=True)
+        if scores[0][:2] > scores[1][:2] and scores[0][0] and scores[0][1]:
+            lines.append("建议优先检查 " + scores[0][2] + "。依据为草稿标记及章节命中数，需本人确认。")
+        else:
+            lines.append("缺少足够区分信息，请直接核对差异。")
     for old,new in zip(docs,docs[1:]):
         ctx.check()
         lines.append(f"{old[1]} → {new[1]}")

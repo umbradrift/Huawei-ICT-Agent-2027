@@ -62,6 +62,7 @@ class MainTasks(unittest.TestCase):
         self.assertEqual(self.s.s["rev"], 0)
 
     def test_plan_perform_then_summarize(self):
+        self.s.note("只查找报告，不要备份")
         (self.root / "private-实验报告.docx").write_bytes(b"hello")
         def planner(data):
             if not data["manuals"]:

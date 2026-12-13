@@ -20,7 +20,15 @@ def route(session,team=False):
         return "offline"
     mode = session.s.get("route","default")
     if mode=="auto" and not team and not session.s["hints"] and not session.s["results"]:
+        from .objectives import parse
+        goals = parse(session.s)
+        if goals and goals.questions:
+            return "offline"  # ask locally before considering any provider
         suggestions = propose(session)
+        if goals and goals.review:
+            suggestions = []
+        if not goals and len(suggestions) == 1 and re.search(r"然后|接着|并且|再帮|[，,；;].{2,}", text):
+            suggestions = []
         if suggestions and all("按语义匹配" not in r["why"] for r in suggestions):
             return "offline"
     if mode in ("auto","default"):
@@ -80,7 +88,7 @@ def fallback(session,output):
     rule = state.get("branch")
     if not rule or len(state["results"])>=39:
         return None
-    empty = (state["queue"][0]["tool"]=="find" and output.status=="ok" and
+    empty = (state["queue"][0]["tool"] in {"find", "dated_find"} and output.status=="ok" and
              output.metrics.get("count")==0 and not output.metrics.get("partial"))
     if not ((rule["when"]=="empty" and empty) or
             (rule["when"]=="error" and output.status in ("missing","failed"))):
@@ -119,6 +127,11 @@ CASES = [
     ("帮我把老师发的通知整理成一份提交前检查表",["submit_pack"]),
     ("只看磁盘空间",["space"]),
     ("先查找实验报告再备份",["find","backup"]),
+    ("找出昨天写的实验报告，转成 PDF，压到 5 MB 以内，按学号命名，保留原稿，不提交",
+     ["dated_find","report_pdf","fit_copy","named_copy"]),
+    ("找到最近两份同名的实验报告，对比正文，帮我选适合交的那一份",["dated_find","versions_diff"]),
+    ("把老师的通知整理成提交清单，核对材料是否齐全，压缩到 20 MB 以内",["checked_zip"]),
+    ("继续上次的华为比赛项目，找到上次没做完的事，恢复工作窗口",["projects","checkpoint"]),
 ]
 
 

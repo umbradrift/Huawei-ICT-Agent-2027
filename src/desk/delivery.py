@@ -39,7 +39,7 @@ def dated_find(ctx, keyword, period):
 
 def versions(ctx):
     from .bridge import versions as compare
-    detail = compare(ctx)
+    detail = compare(ctx, sections=True)
     return Output("已比较所选版本，正文差异仅本机可见。定稿需本人核对。", detail,
                   {"compared":len(ctx.inputs)})
 
@@ -130,12 +130,17 @@ def fit_copy(ctx, maximum):
     return publish(ctx, copies, f"已检查副本不超过 {maximum} 字节")
 
 
-def named_copy(ctx, rule):
-    name, data = one(ctx, MEDIA | {".zip",".txt",".md",".docx",".xlsx",".pptx"})
-    stem = ctx.text.strip()
+def validate_stem(value, rule):
+    stem = value.strip()
     if (not stem or "/" in stem or "\\" in stem or "." in stem or
             rule == "学号" and not re.fullmatch(r"[a-zA-Z0-9_-]{2,48}", stem)):
         raise ValueError("请输入有效的新名称，不含路径或扩展名。学号限字母、数字、下划线及短横线。")
+    return safe_name(stem)
+
+
+def named_copy(ctx, rule):
+    stem = validate_stem(ctx.text,rule)
+    name, data = one(ctx, MEDIA | {".zip",".txt",".md",".docx",".xlsx",".pptx"})
     return publish(ctx, {safe_name(stem + Path(name).suffix):data}, "已按本次本机输入另存副本")
 
 

@@ -127,6 +127,7 @@ class TaskCenter:
         bar = self.bar("bottom")
         self.button(bar, "AI 规划或总结", self.think)
         self.button(bar, "核对并执行下一步", self.execute)
+        self.button(bar, "连续生成副本", self.copy_chain)
         self.button(bar, "拒绝并反馈", self.reject)
         self.button(bar, "记录交接结果", self.verify)
         self.continuous = tk.BooleanVar(value=False)
@@ -237,6 +238,11 @@ class TaskCenter:
                             f"  ·  引用 {len(s['hints'])} 条记忆  ·  规划请求 {s.get('decisions',0)} 次")
             from ..desk.flows import progress
             lines = [s["goal"], *s["notes"],progress(s)]
+            from ..desk.objectives import describe
+            if report := describe(s):
+                lines += ["", report]
+            if s["state"] == "verify" and self.active.review_detail:
+                lines.append(self.active.review_detail)
             if s["state"]=="ready" and s["results"] and s["results"][-1]["status"] in ("failed","missing"):
                 lines.append("可用「本机拆解或重排」查看替代路径，原步骤不会重放。")
             if self.recommendations and s["state"] == "ready":
@@ -345,7 +351,15 @@ class TaskCenter:
         from ..desk.intent import summary
         session = self.require()
         if confirm(self.window,"仅核对本机记录","如有输出，将读取已记录的文件以校验内容。"):
-            messagebox.showinfo("目标、证据和依赖",summary(session),parent=self.window)
+            from ..desk.objectives import local_evidence
+            from ..desk.intent import finish_issue
+            report = summary(session)
+            refs = local_evidence(session.s)
+            if not refs or finish_issue(session.s, refs):
+                messagebox.showinfo("目标、证据和依赖",report,parent=self.window)
+            elif confirm(self.window, "本人已核对最终效果，在本机结案", report +
+                         "\n确认后将再次验证所引用的文件，记录本机验收结果，不请求模型。"):
+                session.decide(dict(action="finish", answer="已通过本机核验并由本人确认。", evidence=refs))
 
     def prune(self):
         from ..desk.intent import without,compare
@@ -361,18 +375,33 @@ class TaskCenter:
         from ..desk.intent import compare,clarify
         session = self.require()
         session.require("ready","review","paused","ask")
+        from ..desk.objectives import describe, parse
+        goals = parse(session.s)
+        if goals and goals.questions:
+            messagebox.showinfo("请先核对目标", describe(session.s), parent=self.window)
+            return
         steps = planning.propose(session)
         if not steps:
             if not session.s["queue"] and not session.s["results"]:
                 session.change("clarify",state="ask",question=clarify(session.s))
                 return self.note()
             raise ValueError("没有明确可用的新步骤，请核对目标或用 AI 规划。")
-        text = compare(session,steps)
+        from ..desk.execution import preview
+        from ..desk.objectives import compact_option
+        other = compact_option(session, steps)
+        if other:
+            choice = select_one(self.window, "比较生成方案", [
+                f"逐步生成 · {len(steps)} 步，保留压缩前 PDF，便于逐步复核",
+                f"合并生成 · {len(other)} 步，少写一组副本，超限不发布 PDF"])
+            if choice is None:
+                return
+            if choice:
+                steps = other
+        text = preview(session,steps)
         if session.s["queue"]:
             text = "当前方案\n"+compare(session,session.s["queue"])+"\n\n候选方案\n"+text
         if confirm(self.window,"仅替换未执行计划，保留已有结果",text):
-            for n,item in enumerate(steps):
-                session.validate(item,planned=steps[:n])
+            session.validate_plan(steps, model=False, recipe=True)
             session.change("replan",state="review",queue=steps,error="",question="")
 
     def parallel(self):
@@ -393,7 +422,8 @@ class TaskCenter:
             self.background(lambda:planning.parallel(session,ctx,approved=True))
 
     def create(self):
-        if re.search(r"^(接着|接上次|继续上次|继续昨天|恢复上次)",self.goal.get().strip()) and self.db.recent():
+        if ("项目" not in self.goal.get() and
+                re.search(r"^(接着|接上次|继续上次|继续昨天|恢复上次)",self.goal.get().strip()) and self.db.recent()):
             self.continue_task()
             return
         self.load(Session.create(self.db, self.catalog, self.goal.get()))
@@ -447,7 +477,7 @@ class TaskCenter:
             options = [(r["id"], f"#{r['id']}  {r['fact']}") for r in previous]
             for i, prior in enumerate(session.s["queue"], len(session.s["results"])+1):
                 before = self.catalog.tools[prior["tool"]]
-                if before.mode == "create" or before.key in {"download", "find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip", "daily_lab", "submit_pack"}:
+                if before.mode == "create" or before.key in {"download", "find", "dated_find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip", "daily_lab", "submit_pack"}:
                     options.append((i, f"#{i}  计划中的 {before.title}"))
             if options:
                 n = select_one(self.window, "输入来源", ["重新选择文件"] + [label for _, label in options])
@@ -540,7 +570,7 @@ class TaskCenter:
         ctx.vision = endpoint.vision
         return True
 
-    def context(self, item, tool):
+    def context(self, item, tool, batch=None):
         host = self.host
         target = host.window
         binding = (host.capture_group, target.pid, target.started) if target else None
@@ -607,6 +637,25 @@ class TaskCenter:
                 return None
             ctx.window = rows[n][0]
             note.append(labels[n])
+        if tool.key in ("named_copy", "checked_zip"):
+            label = "必交类别或名称关键词，空格分隔，例如 报告 源码 截图" if tool.key == "checked_zip" else (
+                "学号" if item["args"]["rule"] == "学号" else "新文件名（不含扩展名）")
+            initial = ""
+            if tool.key == "checked_zip":
+                from ..desk.materials import requirements
+                from ..desk.objectives import size
+                notice_text = Form(self.window, "粘贴通知，内容只用于本次本机提取",
+                                   [("text","核对原文，可留空直接填写清单",self.active.s["goal"],5)]).result
+                if not notice_text:
+                    return None
+                initial, _ = requirements(notice_text["text"])
+                cap = size(notice_text["text"])
+                if cap and cap < item["args"]["maximum"]:
+                    raise ValueError(f"通知上限更严格（{cap} 字节），请先用「补充或改计划」修改上限。")
+            ctx.text = simpledialog.askstring("仅在本机使用", label, initialvalue=initial, parent=self.window)
+            if not ctx.text:
+                return None
+            note.append("本机输入  " + ctx.text)
         if source in ("convert", "restore", "output", "url"):
             ctx.destination = filedialog.askdirectory(parent=self.window, mustexist=True, title="选择新副本的父目录")
             if not ctx.destination:
@@ -615,11 +664,35 @@ class TaskCenter:
         if tool.key in ("performance", "trial"):
             note.append(f"游戏与进程  {binding[:2]}" if binding else "未绑定游戏。")
         notice = "\n".join([tool.title, MODES[tool.mode], tool.manual()["risk"], item["why"], str(item["args"]), tool.help, *note])
-        if not confirm(self.window, "只批准当前步骤", notice):
+        if batch:
+            from ..desk.execution import preview
+            from ..file_agent import _identity
+            ctx.identities = {Path(p):_identity(Path(p).stat()) for p in ctx.inputs}
+            details = [session_tool.help for session_tool in
+                       (self.catalog.tools[p["tool"]] for p in batch)]
+            notice += "\n\n"+preview(self.active,batch)+"\n"+"\n".join(details)
+            notice += "\n只允许本次列出的副本链，共用输出目录。失败或变更将停止，已写副本保留。"
+        if not confirm(self.window, "批准本次副本链" if batch else "只批准当前步骤", notice):
             return None
         if source == "clip":
             ctx.text = self.window.clipboard_get()
         return ctx
+
+    def copy_chain(self):
+        from ..desk.execution import segment, run_segment
+        session = self.require()
+        snapshot = segment(session)
+        _, items = snapshot
+        name = ""
+        if items[-1]["tool"] == "named_copy":
+            name = simpledialog.askstring("仅在本机使用", "学号或新名称，不含扩展名", parent=self.window)
+            if not name:
+                return
+        ctx = self.context(items[0], self.catalog.tools[items[0]["tool"]], items)
+        if not ctx or name and not confirm(self.window, "核对最终名称", name):
+            return
+        self.continuous.set(False)
+        self.background(lambda: run_segment(session, snapshot, ctx, name, approved=True))
 
     def execute(self):
         session = self.require()
@@ -667,8 +740,12 @@ class TaskCenter:
     def note(self):
         session = self.require()
         message = simpledialog.askstring("更新目标或约束", session.s["question"] +
-                    "\n原待办会被清空，已完成的结果保留。", parent=self.window)
+                    "\n单独输入「改成 2 MB」可更新唯一待办上限。其他补充清空旧待办，已完成结果保留。", parent=self.window)
         if message:
+            from ..desk.execution import resize
+            if resize(session, message):
+                self.continuous.set(False)
+                return
             session.note(message)
             if self.continuous.get():
                 self.advance()
@@ -717,6 +794,13 @@ class TaskCenter:
         s.require("ready", "paused")
         if len(s.s["results"]) >= 40 or s.s["queue"]:
             raise ValueError("已有待办或已达步数上限。")
+        from ..desk.execution import retry_tail, preview
+        if s.s.get("retry_tail"):
+            retry = retry_tail(s)
+            if retry and confirm(self.window, "先确认失败步骤未产生需保留的部分结果，仅恢复待办", preview(s,retry)):
+                self.continuous.set(False)
+                s.change("retry", state="review", queue=retry, error="")
+            return
         previous = [r for r in s.s["results"] if r["status"] in ("failed", "missing", "stopped", "unconfirmed")]
         n = select_one(self.window, "先核对上次实际结果，重新安排一个步骤",
                        [f"#{r['id']} · {r['tool']} · {r['fact']}" for r in previous])
@@ -735,9 +819,25 @@ class TaskCenter:
         s = self.require()
         items = [row for row in s.s["results"] if row["status"]=="ok" and row["receipt"].get("files")]
         n = select_one(self.window, "选择要撤回的输出", [r["receipt"]["root"] for r in items])
-        if n is not None and messagebox.askyesno("确认撤回", "核验全部文件后将目录移到同级撤回区。"
-                "本次剩余计划会被清空，后续产物不会自动撤回。", default="no", parent=self.window):
-            self.background(lambda: s.undo(items[n]["id"]))
+        if n is None:
+            return
+        from ..desk.execution import undo_plan, undo_chain
+        selected = items[n]
+        rows = undo_plan(s, selected["id"])
+        if len(rows)>1:
+            choice = select_one(self.window, "选择撤回范围", ["只撤回所选副本","连同依赖它生成的副本，逆序撤回"])
+            if choice is None:
+                return
+            if choice == 0:
+                rows = [selected]
+        paths = "\n".join(f"#{r['id']} · {r['receipt']['root']}" for r in rows)
+        if confirm(self.window, "核对撤回清单",
+                   paths+"\n依次移至同级撤回目录，清空待办。中断或变更时停止，已撤回项保留。"):
+            self.continuous.set(False)
+            if len(rows)==1:
+                self.background(lambda: s.undo(selected["id"]))
+            else:
+                self.background(lambda: undo_chain(s,rows,self.stop.is_set,approved=True))
 
     def delete(self):
         s = self.require()

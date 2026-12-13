@@ -70,7 +70,7 @@ class Flows(unittest.TestCase):
             flows.branch(s,"error","backup")
 
     def test_benchmark(self):
-        self.assertIn("8/8",flows.benchmark(self.catalog))
+        self.assertIn("12/12",flows.benchmark(self.catalog))
 
     def test_ui_entries(self):
         host = Mock()

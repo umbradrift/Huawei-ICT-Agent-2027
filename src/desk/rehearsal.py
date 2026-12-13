@@ -150,7 +150,8 @@ def run(cancel=lambda: False):
                 root = Path(folder).resolve()
                 sample = root / "演练专用-实验报告.txt"
                 sample.write_bytes(SAMPLE)
-                task = Session.create(Journal(root/"tasks.db"), build(), "先查找实验报告再备份")
+                goal = "查找实验报告" if key == "protocol" else "先查找实验报告再备份"
+                task = Session.create(Journal(root/"tasks.db"), build(), goal)
                 detail = check(task, sample)
                 require(sample.read_bytes() == SAMPLE, "原始样本已改变")
             passed = True
