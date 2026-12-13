@@ -98,3 +98,32 @@ def probe(runtime,catalog):
         session.decide(reply)
         return (f"已验证一次规划响应 · {reply['action']} · {(monotonic()-start)*1000:.0f} ms\n"
                 f"会话 {session.s['id']} · 未执行设备动作。")
+
+
+def estimate(journal,direct,agentarts):
+    """Scenario based on user-supplied mean cost per request, never a provider invoice."""
+    from decimal import Decimal
+    import re
+    prices = {}
+    for route,raw in (("direct",direct),("agentarts",agentarts)):
+        if not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,8})?",raw.strip()):
+            raise ValueError("请填写每次规划的非负平均费用，小数位最多 8 位。")
+        prices[route] = Decimal(raw.strip())
+    counts = Counter()
+    unknown = 0
+    for key,_,_,_ in journal.recent():
+        s = journal.load(key)
+        seen = set()
+        for entry in s.get("planner_trace",[]):
+            route = entry.get("provider","").split("/",1)[0]
+            n = entry.get("call")
+            if route in prices and type(n)==int and 1<=n<=s.get("decisions",0) and n not in seen:
+                counts[route] += 1
+                seen.add(n)
+        unknown += max(0,s.get("decisions",0)-len(seen))
+    total = sum(prices[k]*counts[k] for k in prices)
+    return "\n".join([
+        f"最近最多 200 项任务 · 规划估算 ¥{total:.6f}",
+        *(f"{k} · {counts[k]} 次 × ¥{prices[k]}" for k in prices),
+        f"另有 {unknown} 次缺少可归类的请求记录，未计入。",
+        "使用本次填写的平均单价。规划尝试可能失败或未计费，未计入视觉、向量和其他专项费用。实际费用以服务账单为准。"])

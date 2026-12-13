@@ -57,6 +57,7 @@ class Dashboard:
         extras = ttk.Frame(pad)
         extras.pack(fill="x",pady=(5,0))
         from . import brief
+        self.button(extras,"规划费用估算",self.estimate)
         self.button(extras,"今日简报",lambda:brief.show(self))
         self.button(extras,"环境感知",lambda:open_observer(self))
         pane = ttk.Panedwindow(pad,orient="horizontal")
@@ -106,6 +107,13 @@ class Dashboard:
 
     def button(self,parent,title,fn):
         ttk.Button(parent,text=title,command=lambda:self.run(fn)).pack(side="left",padx=3)
+
+    def estimate(self):
+        rates = Form(self.root,"本次估算 · 均价为人民币元 / 次，不保存",[
+            ("direct","直连模型每次规划平均费用（免费填 0）","",1),
+            ("agentarts","AgentArts 每次规划平均费用（免费填 0）","",1)]).result
+        if rates:
+            messagebox.showinfo("规划费用估算",control.estimate(self.journal,**rates),parent=self.root)
 
     def create(self):
         TaskCenter(self.root,self.host,self.goal.get().strip())

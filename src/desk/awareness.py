@@ -49,7 +49,7 @@ def desktop(allowed, exclusions):
     api = Windows()
     api.user.GetWindowRect.argtypes = (wt.HWND,ct.POINTER(wt.RECT))
     rows = []
-    for win,title in windows():
+    for win,title in windows(allowed):
         exe = win.executable.casefold()
         if exe not in allowed or exe in BLOCKED or not visible(exe+" "+title,exclusions):
             continue

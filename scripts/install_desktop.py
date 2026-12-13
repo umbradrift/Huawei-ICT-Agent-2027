@@ -47,9 +47,45 @@ def guarded(folder):
         raise ValueError("Not a managed installation")
 
 
+def verify(home,release):
+    if not re.fullmatch("v[0-9a-f]{32}",release):
+        raise ValueError("Invalid release name")
+    path = home/release
+    def ordinary(p):
+        if p.is_symlink() or getattr(p.lstat(),"st_file_attributes",0) & 0x400:
+            raise ValueError("Unexpected link in release")
+    ordinary(path)
+    manifest = path/"files.json"
+    ordinary(manifest)
+    expected = json.loads(manifest.read_text(encoding="utf-8"))
+    actual = {rel.as_posix() for rel in sources(path)}
+    if not isinstance(expected,dict) or set(expected)!=actual or "src/game_capture_app.py" not in actual:
+        raise ValueError("Unexpected release contents")
+    for name,digest in expected.items():
+        item = path
+        for part in Path(name).parts:
+            item = item/part
+            ordinary(item)
+        if not item.is_file() or sha256(item.read_bytes()).hexdigest()!=digest:
+            raise ValueError("Changed release file: "+name)
+    return len(expected)
+
+
+def check_release(home,release,ui=False):
+    verify(home,release)
+    path = home/release
+    python = path/".venv/Scripts/python.exe"
+    if not python.is_file():
+        raise ValueError("Missing release interpreter")
+    subprocess.run([str(python),"-m","pip","check"],cwd=path,check=True)
+    subprocess.run([str(python),"-m","src.desk.selfcheck",*(["--ui"] if ui else [])],
+                   cwd=path,check=True)
+
+
 def switch(home,release):
     if not re.fullmatch("v[0-9a-f]{32}",release) or not (home/release/"files.json").is_file():
         raise ValueError("Missing release")
+    verify(home,release)
     pending = home/("launch-"+uuid4().hex+".tmp")
     pending.write_text('@echo off\ncd /d "%~dp0'+release+'"\nif errorlevel 1 exit /b 1\n'
                        'start "" ".venv\\Scripts\\pythonw.exe" -m src.game_capture_app\n',encoding="ascii")
@@ -73,7 +109,7 @@ def install(home,browser=False):
         if browser:
             run("-m","pip","install","-r","requirements-browser.txt")
             run("-m","playwright","install","chromium")
-        run("-m","pip","check")
+        check_release(home,release.name)
         run("-c","import tkinter, src.game_capture_app, src.desk.dashboard; "
             "from src.assistant.builtin import build; print(len(build().tools),'tools ready')")
         switch(home,release.name)
@@ -86,11 +122,33 @@ def install(home,browser=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser",action="store_true")
-    parser.add_argument("--uninstall",action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--uninstall",action="store_true")
+    modes.add_argument("--versions",action="store_true")
+    modes.add_argument("--verify",metavar="VERSION")
+    modes.add_argument("--activate",metavar="VERSION")
     args = parser.parse_args()
     if sys.platform!="win32" or sys.version_info<(3,11) or sys.maxsize<2**32:
         parser.error("Requires 64-bit Python 3.11+ on Windows")
     home = Path(os.environ["LOCALAPPDATA"])/"ICTAgentDesktop"
+    if args.versions or args.verify or args.activate:
+        guarded(home)
+        if not home.is_dir():
+            parser.error("No managed installation found")
+        if args.versions:
+            for path in sorted(home.iterdir(),key=lambda p:p.name):
+                if re.fullmatch("v[0-9a-f]{32}",path.name):
+                    try:
+                        print(path.name,verify(home,path.name),"source files verified")
+                    except (ValueError,OSError):
+                        print(path.name,"invalid or incomplete")
+            return
+        version = args.verify or args.activate
+        check_release(home,version,ui=True)
+        if args.activate:
+            switch(home,version)
+            print("Active version:",version)
+        return
     if args.uninstall:
         guarded(home)
         if home.exists() and input(f"Remove app versions in {home}? Type REMOVE to confirm: ")=="REMOVE":

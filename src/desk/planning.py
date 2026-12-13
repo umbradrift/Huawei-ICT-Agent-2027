@@ -52,12 +52,12 @@ def specialists(text):
             yield step("archives",{"action":"extract"})
         if re.search("收拾|归类|文件夹.*整理|整理.{0,10}(?:桌面|目录|文件夹)",text):
             yield step("file_manager")
-        if re.search("找不到|昨天写|不见了",text):
+        if re.search("找不到|昨天写|(?<!听)不见了",text):
             yield step("recover")
         if re.search("备份|留个副本",text):
             yield step("saves" if "存档" in text else "backup")
     def system():
-        if re.search("变慢|越来越慢|卡顿|一卡一|掉帧|运行慢|体检|负载",text):
+        if re.search(r"变慢|越来越慢|卡顿|一卡一|掉帧|运行慢|(?<!表格)(?<!PDF)体检|负载",text,re.I):
             yield step("hardware")
             yield step("health")
             yield step("processes",{"sort":"cpu"})

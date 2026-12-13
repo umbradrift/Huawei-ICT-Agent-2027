@@ -1,6 +1,6 @@
 # 第十六、十七批 · 复合目标和本机交付
 
-任务目录现在有 121 项，43 项由适配器处理，78 项交给专项窗口。新增 7 项本机工具，仍保留原有窗口。更新安装时请重新运行 `Install-Windows.cmd`，或在开发环境安装 `requirements-assistant.txt`，正文导出依赖 ReportLab。
+第十七批完成时任务目录有 121 项，43 项由适配器处理，78 项交给专项窗口。新增 7 项本机工具，仍保留原有窗口。更新安装时请重新运行 `Install-Windows.cmd`，或在开发环境安装 `requirements-assistant.txt`，正文导出依赖 ReportLab。
 
 ## 在任务中心试一次
 

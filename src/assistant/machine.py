@@ -23,7 +23,7 @@ from ..windows_game_capture import Windows, MonitorInfo
 from ..windows_settings import require_windows
 
 
-def windows():
+def windows(allowed=None):
     require_windows()
     api = Windows()
     rows = []
@@ -34,6 +34,8 @@ def windows():
     @callback
     def visit(hwnd, _):
         win = api.bind(hwnd)
+        if win and allowed is not None and win.executable.casefold() not in allowed:
+            return True
         if win and win.pid != os.getpid() and win.executable.casefold() not in BLOCKED:
             title = ct.create_unicode_buffer(180)
             state = api.inspect(win)
