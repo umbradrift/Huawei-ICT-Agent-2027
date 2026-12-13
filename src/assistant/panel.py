@@ -101,6 +101,7 @@ class TaskCenter:
         self.button(header, "新建任务", self.create)
         self.button(header, "任务历史", self.open)
         self.button(header, "记忆与经验", self.memory)
+        self.button(header, "依赖与证据", self.dependencies)
         controls = self.bar()
         self.button(controls,"本机拆解或重排",self.local_plan)
         self.button(controls,"并行只读检查",self.parallel)
@@ -407,11 +408,16 @@ class TaskCenter:
             session.validate_plan(steps, model=False, recipe=True)
             session.change("replan",state="review",queue=steps,error="",question="")
 
+    def dependencies(self):
+        from ..desk.dependencies import ledger
+        confirm(self.window,"依赖与证据 · 仅预览",ledger(self.require()))
+
     def parallel(self):
         session = self.require()
         session.require("review")
         names = []
-        for item in session.s["queue"][:session.s.get("workers",3)]:
+        from ..desk.dependencies import batch_size
+        for item in session.s["queue"][:batch_size(session)]:
             if item["tool"] not in planning.READS or item["source"]:
                 break
             names.append(self.catalog.tools[item["tool"]].title+" "+str(item["args"]))

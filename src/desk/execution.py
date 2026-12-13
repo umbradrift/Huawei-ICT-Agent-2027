@@ -41,9 +41,8 @@ def preview(session, items):
         lines.append("检查适用格式的依赖 · "+", ".join(missing))
     if any(p["tool"] == "fit_copy" for p in items):
         lines.append("若选择视频，请先确认已安装 FFmpeg。")
-    for i, item in enumerate(items, len(session.s["results"])+1):
-        if item["source"]:
-            lines.append(f"结果 #{item['source']} → #{i}")
+    from .dependencies import report
+    lines.append(report(session,items))
     copies = sum(session.catalog.tools[p["tool"]].mode == "create" for p in items)
     panels = sum(session.catalog.tools[p["tool"]].mode == "panel" for p in items)
     lines.append(f"预计 {len(items)} 步，新增 {copies} 组副本，需交接 {panels} 次。")
@@ -139,7 +138,7 @@ def retry_tail(session):
     # The failed attempt consumed an ID. Shift only references into the old tail.
     result = deepcopy(tail)
     for item in result:
-        if item["source"] >= len(s["results"]):
+        if not s.get("retry_rebased") and item["source"] >= len(s["results"]):
             item["source"] += 1
     session.validate_plan(result, model=False, recipe=True)
     return result

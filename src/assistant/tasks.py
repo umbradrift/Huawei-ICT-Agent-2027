@@ -111,6 +111,7 @@ class Session:
             updates.setdefault("branch",{})
         if "queue" in updates and kind not in ("pause", "resume"):
             updates.setdefault("retry_tail", [])
+            updates.setdefault("retry_rebased", False)
         self.s = self.db.save({**self.s, **updates}, kind)
 
     def require(self, *states):

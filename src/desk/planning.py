@@ -146,12 +146,8 @@ def parallel(session, context, *, approved=False):
     session.require("review")
     if session.s.get("branch"):
         raise ValueError("含条件分支的计划请逐步核对执行。")
-    batch = []
-    for item in session.s["queue"][:session.s.get("workers",3)]:
-        tool = session.validate(item)
-        if tool.key not in READS or tool.mode!="read" or tool.source!="none" or item["source"]:
-            break
-        batch.append(item)
+    from .dependencies import batch_size, recover_batch
+    batch = session.s["queue"][:batch_size(session)]
     if approved is not True or len(batch)<2 or len(batch)>4:
         raise ValueError("仅支持已核对的连续 2–4 项独立本机只读检查。")
     context.check()
@@ -179,8 +175,9 @@ def parallel(session, context, *, approved=False):
         ok = all(out.status=="ok" for out in outputs)
         remaining = session.s["queue"][len(batch):] if ok else []
         state = "paused" if context.cancel() else "review" if remaining else "ready"
-        session.change("parallel",results=rows,queue=remaining,state=state,token="",pending="",
-                       error="" if ok else "部分检查未完成，请重新拆解剩余目标。")
+        retry = recover_batch(session,outputs) if not ok else []
+        session.change("parallel",retry_tail=retry,retry_rebased=bool(retry),results=rows,queue=remaining,state=state,token="",pending="",
+                       error="" if ok else ("部分检查未完成，可重试未完成项并接回后续计划。" if retry else "请重新拆解剩余目标。"))
     finally:
         with _guard:
             _active.discard(token)
