@@ -56,6 +56,8 @@ class Dashboard:
         from .awareness import open_observer
         extras = ttk.Frame(pad)
         extras.pack(fill="x",pady=(5,0))
+        from . import brief
+        self.button(extras,"今日简报",lambda:brief.show(self))
         self.button(extras,"环境感知",lambda:open_observer(self))
         pane = ttk.Panedwindow(pad,orient="horizontal")
         pane.pack(fill="both",expand=True,pady=(14,0))

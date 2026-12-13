@@ -43,6 +43,8 @@ class Rules:
             db.executescript("""CREATE TABLE IF NOT EXISTS rules(
                 id INTEGER PRIMARY KEY, kind TEXT, target TEXT, label TEXT, action TEXT, due INTEGER,
                 period INTEGER, last TEXT, enabled INTEGER, rev INTEGER DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS quiet_hours(
+                id INTEGER PRIMARY KEY CHECK(id=1), start INTEGER, stop INTEGER);
                 CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY, rule INTEGER,
                 stamp INTEGER, label TEXT, action TEXT, seen INTEGER DEFAULT 0);""")
 
@@ -110,11 +112,39 @@ class Rules:
                     db.execute("INSERT INTO alerts(rule,stamp,label,action) VALUES(?,?,?,?)",(r["id"],now,label,action))
                     db.execute("DELETE FROM alerts WHERE seen=1 AND id NOT IN (SELECT id FROM alerts ORDER BY id DESC LIMIT 500)")
 
-    def alerts(self):
+    def alerts(self,now=None):
+        now = int(time.time()) if now is None else now
         with self.db() as db:
-            return [dict(r) for r in db.execute("SELECT * FROM alerts WHERE seen=0 ORDER BY id LIMIT 200")]
+            return [dict(r) for r in db.execute(
+                "SELECT * FROM alerts WHERE seen=0 AND stamp<=? ORDER BY stamp,id LIMIT 200",(now,))]
 
-    def accept(self,key):
+    def snooze(self,row,minutes,now=None):
+        now = int(time.time()) if now is None else now
+        if type(minutes)!=int or not 1<=minutes<=10080:
+            raise ValueError("稍后提醒限 1 分钟至 7 天。")
         with self.db() as db:
-            if not db.execute("UPDATE alerts SET seen=1 WHERE id=? AND seen=0",(key,)).rowcount:
+            if not db.execute("""UPDATE alerts SET stamp=? WHERE id=? AND stamp=? AND seen=0
+                                AND stamp<=? AND rule=? AND label=?""",
+                              (now+minutes*60,row["id"],row["stamp"],now,row["rule"],row["label"])).rowcount:
+                raise ValueError("提醒已变化，请重新打开。")
+
+    def quiet(self):
+        with self.db() as db:
+            row = db.execute("SELECT start,stop FROM quiet_hours WHERE id=1").fetchone()
+            return tuple(row) if row else (0,0)
+
+    def set_quiet(self,start,stop):
+        if any(type(n)!=int or not 0<=n<1440 for n in (start,stop)):
+            raise ValueError("时间超出范围。")
+        with self.db() as db:
+            db.execute("INSERT OR REPLACE INTO quiet_hours VALUES(1,?,?)",(start,stop))
+
+    def muted(self,minute):
+        start,stop = self.quiet()
+        return start<=minute<stop if start<=stop else minute>=start or minute<stop
+
+    def accept(self,key,stamp=None):
+        with self.db() as db:
+            if not db.execute("UPDATE alerts SET seen=1 WHERE id=? AND seen=0 AND (? IS NULL OR stamp=?)",
+                              (key,stamp,stamp)).rowcount:
                 raise ValueError("提醒已处理或已移除。")

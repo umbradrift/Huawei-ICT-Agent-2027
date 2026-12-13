@@ -28,19 +28,22 @@ def start(host,bar):
         while not host.stopping.is_set():
             try:
                 rules.tick()
-                notices.put(len(rules.alerts()))
+                now = datetime.now()
+                notices.put((rules.alerts(),rules.muted(now.hour*60+now.minute)))
             except Exception:
-                notices.put(-1)
+                notices.put((None,True))
             host.stopping.wait(20)
 
-    previous = 0
+    previous = set()
 
     def poll():
         nonlocal previous
         while not notices.empty():
-            count = notices.get()
+            rows,muted = notices.get()
+            count = len(rows) if rows is not None else -1
+            current = {(r["id"],r["stamp"]) for r in rows or []}
             button.configure(text=f"提醒 · {count}" if count>=0 else "提醒服务异常")
-            if count>previous:
+            if not muted and current-previous:
                 top = tk.Toplevel(host.root)
                 top.overrideredirect(True)
                 top.attributes("-topmost",True)
@@ -54,7 +57,7 @@ def start(host,bar):
                 top.geometry(f"+{x}+{y}")
                 top.after(8000,top.destroy)
             if count>=0:
-                previous = count
+                previous = previous & current if muted else current
         if not host.stopping.is_set():
             host.root.after(2000,poll)
     Thread(target=watch,daemon=True).start()
@@ -85,12 +88,26 @@ class Agenda(Center):
         self.goal = goal
         self.bar()
         for title,fn in [("添加规则",self.new),("导入课程待办",self.course),("查看规则",self.refresh),
-                         ("暂停或恢复",self.toggle),("删除",lambda:self.toggle(True)),("收件箱",self.inbox)]:
+                         ("暂停或恢复",self.toggle),("删除",lambda:self.toggle(True)),("收件箱",self.inbox),("免打扰",self.quiet)]:
             self.button(title,fn)
         self.refresh()
 
+    def quiet(self):
+        start,stop = self.store.quiet()
+        values = Form(self.w,"本地免打扰 · 仅关闭弹窗，时间相同则停用",[
+            ("start","开始 HH:MM",f"{start//60:02}:{start%60:02}",1),
+            ("stop","结束 HH:MM",f"{stop//60:02}:{stop%60:02}",1)]).result
+        if values:
+            def minute(text):
+                t = datetime.strptime(text,"%H:%M")
+                return t.hour*60+t.minute
+            self.store.set_quiet(minute(values["start"]),minute(values["stop"]))
+            self.refresh()
+
     def refresh(self):
-        self.show("助手运行期间每 20 秒检查一次。错过的周期合并一次。目录仅观察第一层元数据。"
+        start,stop = self.store.quiet()
+        period = f"{start//60:02}:{start%60:02}–{stop//60:02}:{stop%60:02}" if start!=stop else "未开启"
+        self.show(f"免打扰 {period}（仅关闭弹窗）\n助手运行期间每 20 秒检查一次。错过的周期合并一次。目录仅观察第一层元数据。"
                   f"\n待处理 {len(self.store.alerts())} 条\n\n"+"\n".join(
                       f"#{r['id']} · {'启用' if r['enabled'] else '暂停'} · {LABELS[r['kind']]} · "
                       f"{r['target']} · {stamp(r['due'])} · 间隔 {r['period']//60} 分钟 · {r['action']} · {r['label']}"
@@ -146,7 +163,14 @@ class Agenda(Center):
         if i is not None:
             row = rows[i]
             action = select_one(self.w,row["label"],["标为已读","转到任务中心并标为已读",
-                                                       "生成本机计划并标为已读"])
+                                                       "生成本机计划并标为已读","稍后提醒"])
+            if action==3:
+                minutes = simpledialog.askinteger("稍后提醒","延后分钟数",initialvalue=30,
+                                                  minvalue=1,maxvalue=10080,parent=self.w)
+                if minutes:
+                    self.store.snooze(row,minutes)
+                    self.refresh()
+                return
             if action is not None:
                 if action:
                     from ..assistant.tasks import Session
@@ -155,7 +179,7 @@ class Agenda(Center):
                     center.render()
                     if action==2:
                         center.run(center.local_plan)
-                self.store.accept(row["id"])
+                self.store.accept(row["id"],row["stamp"])
                 self.refresh()
 
 
