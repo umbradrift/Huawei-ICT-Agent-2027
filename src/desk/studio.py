@@ -8,7 +8,7 @@ from ..assistant.catalog import MODES
 from ..assistant.panel import confirm,TaskCenter
 from ..assistant.tasks import step,Session,Journal
 from ..companion.workflows import instantiate,outline
-from . import flows,control
+from . import flows,control,patterns
 from .context import Desk
 
 
@@ -18,6 +18,7 @@ class Studio(Desk):
         self.items = []
         self.rule = {}
         self.route = "default"
+        self.parent_id = None
         self.simple = True
         self.anchor = None
         super().__init__(owner,host,key,goal,[
@@ -25,6 +26,8 @@ class Studio(Desk):
              ("重复检查",self.repeat),("条件",self.condition),("规划服务",self.provider)],
             [("从任务学习",self.learn),("保存修订",self.save),("套用修订",self.reuse),
              ("移除修订",lambda:self.delete("flow","local")),("创建待审任务",self.start)],
+            [("发现重复流程",self.discover),("追加修订",self.combine),("版本对比",self.compare),
+             ("模拟回放",self.simulate)],
             [("简明 / 专业",self.toggle),("示范操作",lambda:self.view("demonstrate")),
              ("学习软件",lambda:self.view("learn_app")),("评测",self.evaluate),
              ("离线演练",self.rehearse),("使用统计",self.stats)]])
@@ -83,6 +86,7 @@ class Studio(Desk):
         with TemporaryDirectory() as temp:
             session = Session.create(Journal(Path(temp)/"draft.db"),self.catalog,value)
             self.items = flows.propose(session)
+        self.parent_id = None
         self.goal,self.rule = value,{}
         self.render()
         if not self.items:
@@ -164,16 +168,59 @@ class Studio(Desk):
         n = self.choose("从成功记录或待审队列提取步骤",[r[3] for r in rows])
         if n is not None:
             task = Session(self.tasks,self.catalog,self.tasks.load(rows[n][0]))
+            self.parent_id = None
             self.items = outline(task)
             self.goal,self.rule = "",{}
             self.render()
+
+    def draft(self):
+        return dict(items=flows.generic(self.catalog,self.items),rule=self.rule,route=self.route,
+                    parent=self.parent_id)
+
+    def discover(self):
+        choices = patterns.discover(self.tasks,self.catalog)
+        if not choices:
+            return self.show("尚未在至少两项已完成任务中找到相同的连续成功步骤。")
+        n = self.choose("仅提取结构，替换草稿",[f"{hits} 个任务 · "+" → ".join(
+            self.catalog.tools[p["tool"]].title for p in items) for hits,items in choices])
+        if n is not None:
+            self.parent_id = None
+            self.items,self.goal,self.rule,self.route = choices[n][1],"",{},"default"
+            self.render()
+
+    def revision(self):
+        rows = self.db.rows("flow","local")
+        if not rows:
+            raise ValueError("请先保存一个修订。")
+        n = self.choose("选择修订",[f"#{k} · {t}" for k,_,t in rows])
+        if n is not None:
+            return self.db.get("flow","local",rows[n][0])
+
+    def compare(self):
+        old = self.revision()
+        if old:
+            self.show(patterns.compare(self.catalog,old,self.draft()))
+
+    def combine(self):
+        old = self.revision()
+        if not old:
+            return
+        if old["rule"] or self.rule:
+            raise ValueError("请先去掉条件分支，避免组合后改变分支范围。")
+        items = patterns.combine(self.catalog,self.items,old["items"],self.goal)
+        if confirm(self.w,"仅追加步骤，沿用当前规划服务。新增首步独立选取输入。",self.view_steps(items)):
+            self.items = items
+            self.render()
+
+    def simulate(self):
+        self.show(patterns.dry_run(self.catalog,self.draft(),self.goal))
 
     def save(self):
         items = flows.generic(self.catalog,self.items)
         flows.verify(self.catalog,items,self.goal or "自定义流程")
         name = self.ask("修订名称，建议用下次会提到的关键词，如 整理桌面")
         if name and confirm(self.w,"保存在本机，复用时重新核对",str(items)+"\n"+str(self.rule)):
-            self.db.add("flow","local",name,dict(items=items,rule=self.rule,route=self.route),confirmed=True)
+            self.parent_id = self.db.add("flow","local",name,self.draft(),confirmed=True)
 
     def reuse(self):
         rows = self.db.rows("flow","local")
@@ -182,8 +229,11 @@ class Studio(Desk):
         if n is not None:
             data = self.db.get("flow","local",rows[n][0])
             flows.verify(self.catalog,data["items"],self.goal or "自定义流程")
+            self.parent_id = rows[n][0]
             self.items,self.rule,self.route = data["items"],data["rule"],data["route"]
             self.render()
+            if data.get("parent"):
+                self.show(f"已载入 #{self.parent_id}，源修订 #{data['parent']}。可编辑后另存或模拟回放。")
 
     def start(self):
         goal = self.ask("核对本次目标，已生成的节点也请重新检查",self.goal)
