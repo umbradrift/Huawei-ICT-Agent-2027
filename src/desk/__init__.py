@@ -2,6 +2,7 @@
 import importlib
 
 TOOLS = {
+    "projects": ("智能工作空间","继续项目 项目工作空间 智能工作空间 回到项目 项目进度","projects"),
     "project_search": ("近期活动与文件来源","最近下载 安装包在哪 下载的安装包 活动记录 文件来源 关联线索","context"),
     "webdesk": ("网页与表单工作台","多标签摘录 网页表单 表单预填","hub"),
     "archive_desk": ("跨目录资料与版本","文档版本差异 跨目录搜索 图片索引","hub"),

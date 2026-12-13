@@ -297,8 +297,9 @@ class Hub(Center):
         if confirm(self.w,"保存工作现场",str(point)):
             self.db.add("checkpoint","local",data["title"],point,confirmed=True)
 
-    def resume(self):
-        n = self.pick("checkpoint","local","选择工作现场")
+    def resume(self,n=None):
+        if n is None:
+            n = self.pick("checkpoint","local","选择工作现场")
         if not n:
             return
         point = self.db.get("checkpoint","local",n)

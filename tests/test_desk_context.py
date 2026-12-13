@@ -44,3 +44,15 @@ class Context(unittest.TestCase):
         task.record(Output("完成"))
         self.assertEqual(len(activity(self.tasks, "hardware")),1)
         self.assertFalse(activity(self.tasks,allowed=set()))
+
+    def test_project_lifecycle(self):
+        from src.desk.projects import drop,rank,scope
+        self.assertEqual(rank([("计算机",[]),("华为比赛",["ICT"])],"继续ICT项目"),[(3,1)])
+        key = self.db.add("project","local","比赛",{},confirmed=True)
+        self.db.add("binding",scope(key),"task",{},confirmed=True)
+        self.db.add("project_note","个人","不相关",{},confirmed=True)
+        self.db.add("checkpoint","local","现场",{},confirmed=True)
+        drop(self.db,key)
+        self.assertFalse(self.db.rows("binding",scope(key)))
+        self.assertTrue(self.db.rows("checkpoint","local"))
+        self.assertTrue(self.db.rows("project_note","个人"))
