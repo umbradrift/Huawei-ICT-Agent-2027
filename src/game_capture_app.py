@@ -16,7 +16,7 @@ from .game_capture import CaptureLibrary, CaptureSession, MAX_IMAGE_BYTES
 from .browser_panel import open_browser_task
 from .everyday.panels import Maintenance, DevicePanel, Finder, QueuePanel, CheckupPanel, requested as daily_request
 from .system_tools import TOOLS as SYSTEM_TOOLS, requested as system_request
-from .companion import GAMES, requested as companion_request
+from .companion import AGENT, GAMES, requested as companion_request
 from .study import TOOLS as STUDY_TOOLS, requested as study_request
 from .assistant.panel import TaskCenter, requested as task_request
 from .assistant.knowledge import Knowledge
@@ -164,6 +164,9 @@ class CaptureApp:
 
     def open_task_panel(self, owner, key, goal):
         service = self.screenshot_panel
+        if key in AGENT:
+            from .companion.agent_panel import AgentPanel
+            return AgentPanel(owner, self, key)
         if key in GAMES:
             from .companion.game_panel import GamePanel
             return GamePanel(owner, self, key)
@@ -269,6 +272,10 @@ class CaptureApp:
         for key, (name, _) in GAMES.items():
             extra.add_command(label=name, command=lambda k=key: self.open_task_panel(target_owner(), k, ""))
         menu.add_cascade(label="游戏分析与档案", menu=extra)
+        agent = tk.Menu(menu, tearoff=False)
+        for key, (name, _) in AGENT.items():
+            agent.add_command(label=name, command=lambda k=key: self.open_task_panel(target_owner(), k, ""))
+        menu.add_cascade(label="智能体协作", menu=agent)
         actions = [
             ("通用助手 · 任务中心", lambda: TaskCenter(target_owner(), self)),
             ("记忆与经验", lambda: Knowledge(target_owner(), self.screenshot_panel)),

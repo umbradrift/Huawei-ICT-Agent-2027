@@ -1,6 +1,7 @@
 """Fixed host operations. Process names, window titles and user text stay local."""
 import ctypes as ct
 from ctypes import wintypes as wt
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -61,6 +62,12 @@ def capture_once(selection):
     return data
 
 
+def window_id(win):
+    # Only store a fingerprint, never a caption, path or reusable handle.
+    fields = [win.hwnd,win.pid,win.started,win.executable.casefold()]
+    return sha256(json.dumps(fields).encode()).hexdigest()
+
+
 def window(ctx, action):
     api = Windows()
     target = ctx.window
@@ -95,7 +102,8 @@ def window(ctx, action):
             return Output("窗口实际布局与预期不同，请手动核对。", status="unconfirmed")
     if api.bind(hwnd) != target:
         return Output("窗口状态发生变化，请核对结果。", status="unconfirmed")
-    return Output("已核对目标窗口状态。", target.executable)
+    receipt = {} if action=="focus" else {"window":window_id(target),"rect":[x,work.top,right,work.bottom]}
+    return Output("已核对目标窗口状态。", target.executable, receipt=receipt)
 
 
 APPS = {"notepad": "notepad.exe", "calculator": "calc.exe", "paint": "mspaint.exe",
@@ -113,7 +121,7 @@ def launch(ctx, app):
         ctx.check()
         for win, _ in windows():
             if win.pid == proc.pid and win.executable.casefold() == path.name.casefold():
-                return Output("已看到本次启动进程的应用窗口。")
+                return Output("已看到本次启动进程的应用窗口。",receipt={"window":window_id(win)})
         time.sleep(.2)
     return Output("已请求启动。应用可能复用旧进程，请在本机核实。", status="unconfirmed")
 

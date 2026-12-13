@@ -2,7 +2,7 @@
 from .catalog import Catalog, Tool, Output
 from ..everyday.checkup import checkup
 from ..system_tools import TOOLS as SYSTEM_TOOLS
-from ..companion import GAMES
+from ..companion import AGENT, GAMES
 from ..study import TOOLS as STUDY_TOOLS
 from .. import computer_agent, windows_settings
 from ..file_agent import FileAgent
@@ -85,6 +85,7 @@ def graphics(ctx, topic):
 
 # Each id corresponds to a concrete, already reviewed UI entry point in CaptureApp.
 PANELS = {
+    **{key: ("work", name, aliases) for key, (name, aliases) in AGENT.items()},
     **{key: ("game", name, aliases) for key, (name, aliases) in GAMES.items()},
     **{key: ("system", name, aliases) for key, (name, aliases) in SYSTEM_TOOLS.items()},
     **{key: ("work", name, aliases) for key, (name, aliases) in STUDY_TOOLS.items()},
@@ -143,4 +144,8 @@ def build():
     from . import documents, transfer, machine
     for module in (documents, transfer, machine):
         module.register(catalog)
+    from ..companion.workflows import bundle
+    catalog.add(Tool("word_bundle", "work", "检索资料并生成 Word 摘录", "报告 作业截止 记忆草稿",
+                     "create", "convert", "Word、待办候选和记忆草稿", {"keyword":"关键词"},
+                     "最多 60 份共 32 MiB 文档，跳过其他类型。草稿需另行核对。"), bundle)
     return catalog

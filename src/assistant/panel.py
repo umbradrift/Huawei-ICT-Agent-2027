@@ -512,7 +512,15 @@ class TaskCenter:
             return
         if tool.mode == "panel":
             goal = "\n".join([session.s["goal"], *session.s["notes"]])
-            session.handoff(lambda key: self.catalog.handlers[key](self.host, self.window, goal))
+            if item["source"]:
+                from ..companion.workflows import read_draft, present
+                receipt = session.s["results"][item["source"]-1]["receipt"]
+                draft = read_draft(ctx,receipt,tool.key)
+                if not confirm(self.window, "核对交给本机专项窗口的草稿", draft):
+                    return
+                session.handoff(lambda key: present(self.catalog.handlers[key](self.host, self.window, goal),key,draft))
+            else:
+                session.handoff(lambda key: self.catalog.handlers[key](self.host, self.window, goal))
             return
         def perform():
             session.perform(ctx)

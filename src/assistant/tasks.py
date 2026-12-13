@@ -144,7 +144,11 @@ class Session:
         if type(source) is not int or not 0 <= source <= count + len(planned):
             raise ValueError("只能使用已有结果或同一计划的前序结果。")
         if source:
-            if tool.source not in ("files", "convert", "screen", "restore"):
+            if tool.key in ("courses", "memories"):
+                origin = self.s["results"][source-1] if source <= count else planned[source-count-1]
+                if origin["tool"] != "word_bundle":
+                    raise ValueError("专项草稿只接收资料摘录工具的输出。")
+            elif tool.source not in ("files", "convert", "screen", "restore"):
                 raise ValueError("该工具不支持文件交接。")
             if source > count:
                 earlier = self.catalog.tools[planned[source-count-1]["tool"]]
