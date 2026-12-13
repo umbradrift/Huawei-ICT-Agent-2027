@@ -1,0 +1,181 @@
+"""Local checks shared by generated, manual and resumed plans. No authority to run tools."""
+from copy import deepcopy
+import re
+
+NAMES = {
+    "backup":r"备份|留个副本", "file_manager":r"整理|分类|归类|收拾|重命名|移动文件",
+    "extract":r"解压", "pack":r"打包|压缩成", "tune":r"调优|调设置|调画质|调整设置|改设置|优化",
+    "download":r"下载(?!文件夹|目录|的|记录)", "vision":r"截图|截屏|看屏",
+    "find":r"查找|找到|找文件|只找|搜文件", "network":r"联网|上网",
+    "restore":r"还原|恢复备份", "translate":r"翻译", "word":r"排版",
+}
+NEG = re.compile(r"(?:不需要|不要|不用|禁止|无需|不许|别|不再|不允许|跳过|取消|不做|不进行|不)(?:帮我|自动|再|做|去|进行|先|要|给我|任何|\s){0,4}$")
+OK = {"ok","confirmed"}
+
+
+def intent(state):
+    text = "，".join([state["goal"],*state.get("notes",[])])
+    denied = set(state["denied"])
+    order = {}
+    for k,pat in NAMES.items():
+        for match in re.finditer(pat,text):
+            before = text[max(0,match.start()-18):match.start()]
+            if NEG.search(before):
+                denied.add(k)
+                order.pop(k,None)
+            elif k not in denied:
+                order[k] = match.start()
+    if "backup" in denied:
+        denied.update(["saves","migration"])
+    if "tune" in denied:
+        denied.update(["trial","game_config","settings"])
+    if "network" in denied:
+        denied.update(["webdesk","browser","download","game_online"])
+    only = re.findall(r"只(?:要|需要)?(?:看|查|检查|找|读)([^。，,；\n]*)",text)
+    scope = None
+    if only:
+        phrase = only[-1]
+        if re.search("后台|进程",phrase):
+            scope = {"processes"}
+        elif re.search("文件|报告|文档|安装包|论文|作业",phrase):
+            scope = {"find","recover","project_search"}
+        elif re.search("磁盘|硬盘|空间",phrase):
+            scope = {"space"}
+    prerequisite = bool(re.search(r"(?:先|提前|首先|之前|前先)(?:进行|做|给我|帮我|完整|自动|一份|\s){0,3}备份|备份.{0,9}(?:后|再|然后)",text))
+    if "backup" in order and "file_manager" in order:
+        prerequisite |= order["backup"] < order["file_manager"] and "再" in text
+    return text,denied,scope,prerequisite,order
+
+
+def blocked(state,item):
+    text,denied,scope,_,_ = intent(state)
+    key = item["tool"]
+    action = item["args"].get("action")
+    if key in denied or scope is not None and key not in scope:
+        return True
+    if key=="archives" and (action in denied or action=="nested" and "extract" in denied):
+        return True
+    if key=="submit_pack" and "pack" in denied:
+        return True
+    return False
+
+
+def check(state,item,prior=()):
+    if blocked(state,item):
+        raise ValueError("此步骤与用户的范围或禁止条件冲突。")
+    if item["tool"]=="file_manager" and intent(state)[3]:
+        if not (any(r["tool"]=="backup" and r["status"] in OK for r in state["results"])
+                or any(p["tool"]=="backup" for p in prior)):
+            raise ValueError("用户要求先备份。请先完成并核对备份范围。")
+
+
+def extras(state):
+    from ..assistant.tasks import step
+    text,_,scope,_,_ = intent(state)
+    if scope=={"processes"} or re.search(r"(?:看|查).{0,5}后台占用",text):
+        yield step("processes",{"sort":"memory" if "内存" in text else "cpu"})
+    if scope=={"space"}:
+        yield step("space")
+    if re.search("安装包在哪|下载的.*在哪|近期下载|最近下载",text):
+        yield step("project_search",why="查找授权范围中近期下载的文件")
+    if re.search("提交前|材料清单|提交材料|检查表",text):
+        yield step("submit_pack",why="先从通知提取材料要求，核对缺项")
+    if re.search("查找|找到|只找|找一下|帮我找|寻找",text):
+        found = re.search("实验报告|报告|论文|作业|文档|简历|课件",text)
+        quoted = re.search(r"[“「《]([^”」》]{1,80})[”」》]",text)
+        if quoted or found:
+            yield step("find",{"keyword":quoted[1] if quoted else found[0]},why="在所选目录按名称查找")
+    if "打包" in text and "提交" not in text:
+        yield step("archives",{"action":"pack"})
+
+
+def arrange(session,items):
+    s = session.s
+    text,_,scope,first,order = intent(s)
+    tools = session.catalog.tools
+    filtered = [p for p in items if p["tool"] in tools and not blocked(s,p)]
+    if scope=={"find","recover","project_search"} and any(p["tool"]=="find" for p in filtered):
+        filtered = [p for p in filtered if p["tool"]!="recover"]
+    if first and any(p["tool"]=="file_manager" for p in filtered):
+        if not any(p["tool"]=="backup" for p in filtered) and not any(
+                r["tool"]=="backup" and r["status"] in OK for r in s["results"]):
+            filtered = [p for p in filtered if p["tool"]!="file_manager"]
+    if not any(p["source"] for p in filtered):
+        if re.search("然后|接着|再|之后",text):
+            filtered.sort(key=lambda p: order.get(p["args"].get("action",p["tool"]),len(text)+1))
+        if first:
+            keys = [p["tool"] for p in filtered]
+            if "file_manager" in keys and "backup" in keys and keys.index("backup")>keys.index("file_manager"):
+                filtered.insert(keys.index("file_manager"),filtered.pop(keys.index("backup")))
+    return filtered
+
+
+def without(session,index):
+    """Remove one pending node and descendants, rebase absolute file references."""
+    session.require("review","paused")
+    s = session.s
+    count = len(s["results"])
+    if not 0<=index<len(s["queue"]):
+        raise ValueError("编号无效。")
+    remaining,remap = [],{}
+    for i,item in enumerate(deepcopy(s["queue"]),1):
+        source = item["source"]
+        if i==index+1 or source>count and source not in remap:
+            continue
+        item["source"] = remap.get(source,source)
+        try:
+            session.validate(item,planned=remaining)
+        except ValueError:
+            if item["tool"]=="file_manager" and intent(s)[3]:
+                continue
+            raise
+        remaining.append(item)
+        remap[i+count] = count+len(remaining)
+    return remaining
+
+
+def summary(session):
+    from ..assistant.outputs import verified_files
+    s = session.s
+    text,denied,scope,first,order = intent(s)
+    lines = ["限制 · "+("、".join(sorted(denied)) or "无明确禁用工具")]
+    if scope:
+        lines.append("限于 "+"、".join(sorted(scope)))
+    if first:
+        lines.append("整理前须先备份，并人工核实覆盖范围。")
+    valid = set()
+    for row in s["results"]:
+        reason = row["status"]
+        if reason in OK:
+            try:
+                if row["receipt"].get("files"):
+                    verified_files(row["receipt"])
+                if row["tool"]=="find" and row["metrics"].get("count")==0:
+                    reason = "未找到目标"
+                else:
+                    valid.add(row["tool"])
+            except (ValueError,OSError):
+                reason = "输出已变更，请复核"
+        lines.append(f"#{row['id']} {row['tool']} · {reason}")
+    for i,item in enumerate(s["queue"],len(s["results"])+1):
+        dep = f" ← #{item['source']}" if item["source"] else ""
+        lines.append(f"#{i} {item['tool']}{dep} · 待批准")
+    from .planning import propose
+    expected = {p["tool"] for p in propose(session)}
+    expected.update(p["tool"] for p in s["queue"])
+    expected.update(r["tool"] for r in s["results"] if r["status"]!="denied")
+    missing = sorted(expected-valid)
+    lines.append("待核对目标 · "+("、".join(missing) or "请确认实际效果，步骤成功不保证原目标完成"))
+    return "\n".join(lines)
+
+
+def compare(session,steps):
+    from ..assistant.catalog import MODES
+    rows = []
+    for n,p in enumerate(steps,1):
+        tool = session.catalog.tools[p["tool"]]
+        times = [r["elapsed_ms"] for r in session.s["results"] if r["tool"]==tool.key and "elapsed_ms" in r]
+        cost = f"历史均值 {sum(times)//len(times)} ms" if times else "暂无耗时"
+        dep = f" ← #{p['source']}" if p["source"] else ""
+        rows.append(f"{n}. {tool.title}{dep} · {MODES[tool.mode]} · {cost} {p['args']} · {p['why']}")
+    return "\n".join(rows)

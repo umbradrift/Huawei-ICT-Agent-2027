@@ -135,6 +135,8 @@ class Session:
         if type(item) is not dict or set(item) != {"tool", "args", "source", "why"}:
             raise ValueError("每步需含 tool、args、source 和 why。")
         tool = self.catalog.require(item["tool"], item["args"])
+        from ..desk.intent import check
+        check(self.s,item,planned)
         short(item["why"], 180)
         if model and tool.key not in self.s["expanded"]:
             raise ValueError("必须先展开工具说明。")
@@ -383,7 +385,10 @@ class Session:
             key = ALTERNATIVES.get(item["tool"])
             if key and key in self.catalog.tools and key not in denied and n<40 and not any(
                     previous["tool"]==key for previous in self.s["results"]):
-                self.plan([step(key,why="上一步失败或证据不足，替代路径需重新核对。")])
+                from ..desk.intent import arrange
+                alternative = arrange(self,[step(key,why="上一步失败或证据不足，替代路径需重新核对。")])
+                if alternative:
+                    self.plan(alternative)
         if output.candidates:
             self.candidates[n] = output.candidates
 

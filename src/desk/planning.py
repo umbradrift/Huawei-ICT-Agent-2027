@@ -96,6 +96,7 @@ READS = {"hardware","health","processes","performance","trial","developer","devi
 
 def propose(session):
     from ..assistant.tasks import step
+    from .intent import arrange, extras
     s = session.s
     blocked = set(s["denied"]) | {r["tool"] for r in s["results"]}
     proposals = []
@@ -104,16 +105,22 @@ def propose(session):
         if key and key not in blocked:
             proposals.append(step(key,why="上一步缺少证据或失败，改用另一条路径。"))
     goal = " ".join([s["goal"],*s["notes"][-4:]])
-    for item in specialists(goal):
+    for item in (*extras(s),*specialists(goal)):
         if item["tool"] not in blocked:
             proposals.append(item)
+    proposals = arrange(session,proposals)
     if not proposals:
         for card in session.catalog.search(goal)["cards"]:
             tool = session.catalog.tools[card["id"]]
             if not tool.args and tool.key not in blocked and relevance(goal,tool)>20:
                 proposals.append(step(tool.key,why="按语义匹配，请确认意图。"))
                 break
-    return list({item["tool"]:item for item in reversed(proposals)}.values())[::-1][:40-len(s["results"])]
+    unique = {session.signature(item):item for item in reversed(arrange(session,proposals))}
+    steps = list(unique.values())[::-1][:40-len(s["results"])]
+    for i,p in enumerate(steps):
+        if i and steps[i-1]["tool"]=="find" and p["tool"]=="backup" and re.search("找到|再备份|然后备份",goal):
+            p.update(source=len(s["results"])+i,why="仅备份人工选定的查找结果，没有候选时停止。")
+    return steps
 
 
 def parallel(session, context, *, approved=False):

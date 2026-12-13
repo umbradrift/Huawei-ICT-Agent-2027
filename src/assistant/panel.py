@@ -107,6 +107,8 @@ class TaskCenter:
         self.button(controls,"多领域协作",self.team)
         self.button(controls,"任务预算",self.budget)
         self.button(controls,"接续历史任务",self.continue_task)
+        self.button(controls,"核对目标",self.assess)
+        self.button(controls,"移除分支",self.prune)
         self.status = tk.StringVar()
         ttk.Label(w, textvariable=self.status, padding=(10, 4), wraplength=760).pack(anchor="w")
         footer = self.bar("bottom")
@@ -334,13 +336,35 @@ class TaskCenter:
                 raise ValueError("预算范围无效。")
             session.change("limits",**values)
 
+    def assess(self):
+        from ..desk.intent import summary
+        session = self.require()
+        if confirm(self.window,"仅核对本机记录","如有输出，将读取已记录的文件以校验内容。"):
+            messagebox.showinfo("目标、证据和依赖",summary(session),parent=self.window)
+
+    def prune(self):
+        from ..desk.intent import without,compare
+        session = self.require()
+        index = select_one(self.window,"移除此项和依赖它的后续步骤",
+                           [self.catalog.tools[p["tool"]].title for p in session.s["queue"]])
+        if index is not None:
+            steps = without(session,index)
+            if confirm(self.window,"保留以下未执行步骤",compare(session,steps) or "清空待办"):
+                session.change("prune",queue=steps,state="review" if steps else "ready")
+
     def local_plan(self):
+        from ..desk.intent import compare
         session = self.require()
         session.require("ready","review","paused","ask")
         steps = planning.propose(session)
         if not steps:
-            raise ValueError("没有明确可用的新步骤，请补充目标或用 AI 规划。")
-        text = "\n".join(f"{self.catalog.tools[i['tool']].title}  {i['args']} · {i['why']}" for i in steps)
+            if not session.s["queue"] and not session.s["results"]:
+                session.change("clarify",state="ask",question="请补充要处理的文件、软件或目标结果，并明确允许的操作。")
+                return self.note()
+            raise ValueError("没有明确可用的新步骤，请核对目标或用 AI 规划。")
+        text = compare(session,steps)
+        if session.s["queue"]:
+            text = "当前方案\n"+compare(session,session.s["queue"])+"\n\n候选方案\n"+text
         if confirm(self.window,"仅替换未执行计划，保留已有结果",text):
             for n,item in enumerate(steps):
                 session.validate(item,planned=steps[:n])
