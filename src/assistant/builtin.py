@@ -144,7 +144,8 @@ def build():
                          help="只打开对应入口。实际变更、模型请求和联网按原面板逐项授权。"),
                     lambda host, owner, goal, name=key: host.open_task_panel(owner, name, goal))
     from . import documents, transfer, machine
-    for module in (documents, transfer, machine):
+    from ..desk import delivery
+    for module in (documents, transfer, machine, delivery):
         module.register(catalog)
     from ..companion.workflows import bundle
     catalog.add(Tool("word_bundle", "work", "检索资料并生成 Word 摘录", "报告 作业截止 记忆草稿",

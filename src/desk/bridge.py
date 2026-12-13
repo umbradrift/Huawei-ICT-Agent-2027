@@ -98,7 +98,7 @@ def versions(ctx):
         ctx.check()
         path = Path(p)
         stat = path.stat()
-        data, = inputs(Context(ctx.data,inputs=(path,)),DOCS,1,12*MIB).values()
+        data, = inputs(Context(ctx.data,inputs=(path,), identities=ctx.identities, hashes=ctx.hashes, cancel=ctx.cancel),DOCS,1,12*MIB).values()
         text = read_text(path.name,data)
         if path.stat().st_mtime_ns!=stat.st_mtime_ns or len(text)>80000:
             raise ValueError("文件已改变或正文超过 8 万字。")
