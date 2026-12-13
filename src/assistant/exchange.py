@@ -350,6 +350,7 @@ def register(catalog):
 
 
 OUTPUT_TYPE = {
+    "webdesk":".txt",
     "word_layout":".docx","sheet_join":".xlsx","sheet_clean":".xlsx","sheet_summary":".xlsx",
     "sheet_diff":".xlsx","page_tables":".xlsx","slides_build":".pptx","slides_style":".pptx",
     "photo_grid":".png","photo_clean":".png","pdf_rotate":".pdf","pdf_split":".pdf",
@@ -360,23 +361,36 @@ CUES = {key:"(?i:"+"|".join(re.escape(x) for x in [title,*aliases.split()])+")"
         for key,(title,aliases,_,_) in CARDS.items()}
 
 
-def suggest(session,goal):
+CUES["webdesk"] = r"公开网页摘录|多标签摘录|摘录公开网页"
+
+
+def compatible(upstream,downstream):
+    ext = OUTPUT_TYPE.get(upstream)
+    return bool(ext and downstream in CARDS and (not CARDS[downstream][-1] or ext in CARDS[downstream][-1]))
+
+
+def requests(state,goal):
     from .tasks import step
     from ..desk.intent import blocked
     matched = sorted((m.start(),key,m.end()) for key,pattern in CUES.items()
                      if (m:=re.search(pattern,goal)))
-    seen = {r["tool"] for r in session.s["results"]}
     result = []
     previous = None
     for start,key,end in matched:
-        item = step(key,why="根据本机文件处理要求匹配，请核对输入类型。")
-        if key in seen or blocked(session.s,item):
+        title = CARDS[key][0] if key in CARDS else "公开网页摘录，核对后手动导出 TXT"
+        item = step(key,why=title+" · 请核对输入")
+        if blocked(state,item):
+            previous = None
             continue
-        if previous and re.search(r"再|接着|然后|之后|用结果|接下来|并将其",goal[previous:start]):
-            ext = OUTPUT_TYPE.get(result[-1]["tool"])
-            if ext and (not CARDS[key][-1] or ext in CARDS[key][-1]):
-                item["source"] = len(session.s["results"])+len(result)
-                item["why"] = "顺序处理已校验的上一组副本。"
+        if (previous and re.search(r"再|接着|然后|之后|用结果|接下来|并将其",goal[previous:start])
+                and compatible(result[-1]["tool"],key)):
+            item["source"] = len(result)
+            item["why"] = title+" · 接收已校验的上一步副本"
         result.append(item)
         previous = end
     return result
+
+
+def suggest(session,goal):
+    from ..desk.objectives import Goals, remaining
+    return remaining(session,Goals(nodes=requests(session.s,goal)))

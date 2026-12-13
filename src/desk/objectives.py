@@ -4,6 +4,7 @@ from decimal import Decimal
 import re
 
 from ..assistant.tasks import step, COMPLETE
+from ..assistant.exchange import requests, OUTPUT_TYPE
 from ..assistant.outputs import LIMIT
 from .delivery import COPY_TOOLS
 from .intent import intent, blocked
@@ -49,6 +50,14 @@ def parse(state):
     project = re.search(r"(继续|接着|回到).{0,24}项目",text) and re.search(r"恢复.{0,6}(?:窗口|现场|布局)",text)
     pack = re.search(r"提交清单|材料(?:清单|是否齐全|齐全|检查)|必交材料", text) and re.search(r"打包|压缩|ZIP",text,re.I)
     if not (pdf or compare or project or pack or name):
+        chain = requests(state,text)
+        if len(chain)>=2 and all(item["source"] for item in chain[1:]):
+            g = Goals(nodes=chain)
+            if re.search("备份|打包|翻译|上传|提交到|发给|打印|删除|同步|移动文件",text):
+                return None
+            if "webdesk" in {item["tool"] for item in chain}:
+                g.limits.append("仅在本人批准后访问指定公开网页，手动导出摘录。")
+            return g
         return None
     g = Goals()
     if re.search(r"保留原|不覆盖|不改原",text):
@@ -140,7 +149,7 @@ def match(goals, rows):
             if (current["tool"] != target["tool"] or current["args"] != target["args"]
                     or current["source"] != found.get(target["source"], 0 if not target["source"] else -1)):
                 continue
-            if row["tool"] in COPY_TOOLS and not row["receipt"].get("files"):
+            if (row["tool"] in COPY_TOOLS or row["tool"] in OUTPUT_TYPE) and not row["receipt"].get("files"):
                 continue
             if row["tool"] == "dated_find" and not row["metrics"].get("count"):
                 continue

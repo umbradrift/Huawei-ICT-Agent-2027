@@ -2,7 +2,7 @@
 from copy import deepcopy
 import re
 
-from ..assistant.exchange import CUES
+from ..assistant.exchange import CUES, OUTPUT_TYPE
 
 NAMES = {
     **CUES,
@@ -10,7 +10,7 @@ NAMES = {
     "extract":r"解压", "pack":r"打包|压缩成", "tune":r"调优|调设置|调画质|调整设置|改设置|优化",
     "download":r"下载(?!文件夹|目录|的|记录)", "vision":r"截图|截屏|看屏",
     "find":r"查找|找到|找出|找文件|只找|搜文件", "network":r"联网|上网",
-    "report_pdf":r"(?i:转(?:换)?(?:成|为)?\s*pdf)", "fit_copy":r"压缩|压到",
+    "report_pdf":r"(?i:(?<!旋)转(?:换)?(?:成|为)?\s*pdf)", "fit_copy":r"压缩|压到",
     "named_copy":r"按学号命名|改名|重命名", "versions_diff":r"对比正文|比较版本",
     "restore":r"还原|恢复备份", "translate":r"翻译", "word":r"排版",
 }
@@ -198,7 +198,8 @@ def evidence_issue(row):
             verified_files(row["receipt"])
         except (ValueError, OSError, KeyError, TypeError):
             return "输出已变更或无法核验"
-    elif row["tool"] in {"backup", "restore", "compact_pdf", "fit_copy", "report_pdf", "checked_zip", "named_copy"}:
+    elif ((row["tool"] in OUTPUT_TYPE and row["tool"]!="webdesk") or
+          row["tool"] in {"backup", "restore", "compact_pdf", "fit_copy", "report_pdf", "checked_zip", "named_copy"}):
         return "缺少可校验的文件清单"
     return ""
 

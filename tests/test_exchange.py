@@ -125,3 +125,49 @@ class Exchange(unittest.TestCase):
                 self.assertEqual(propose(s)[0]["tool"],key)
                 s.note("不要"+title)
                 self.assertNotIn(key,[p["tool"] for p in propose(s)])
+
+    def test_resume_and_evidence(self):
+        from src.desk.intent import finish_issue
+        from src.desk.objectives import local_evidence
+        s = Session.create(Journal(self.root/"db"),self.catalog,"提取网页表格，再清洗表格，然后分组汇总")
+        s.plan(propose(s)[:1])
+        s.perform(Context(self.root,inputs=(self.html,),destination=self.root))
+        s = Session(s.db,self.catalog,s.db.load(s.s["id"]))
+        self.assertTrue(finish_issue(s.s,[1]))
+        tail = propose(s)
+        self.assertEqual([p["source"] for p in tail],[1,2])
+        s.plan(tail)
+        for _ in tail:
+            s.perform(Context(self.root,destination=self.root))
+        self.assertEqual(local_evidence(s.s),[1,2,3])
+        self.assertTrue(finish_issue(s.s,[1,3]))
+        self.assertFalse(finish_issue(s.s,[1,2,3]))
+        verified_files(s.s["results"][0]["receipt"])[0].write_bytes(b"changed")
+        self.assertIn("变更",finish_issue(s.s,[1,2,3]))
+
+    def test_webdesk_receipt(self):
+        from types import SimpleNamespace
+        from src.desk.planning import handoff
+        from src.assistant.outputs import publish
+        from src.desk.objectives import local_evidence
+        db = Journal(self.root/"db")
+        s = Session.create(db,self.catalog,"摘录公开网页，然后生成演示文稿，接着提取讲稿")
+        plan = propose(s)
+        self.assertEqual([item["tool"] for item in plan],["webdesk","slides_build","slides_notes"])
+        s.plan(plan)
+        panel = s.handoff(lambda key:SimpleNamespace(publish_callback=None))
+        handoff(panel,s,lambda:None)
+        ctx = Context(self.root,token=uuid4().hex,destination=self.root)
+        panel.publish_callback(publish(ctx,{"web-notes.txt":"本地测试资料。".encode()},"保存摘录"))
+        for _ in range(2):
+            s.perform(Context(self.root,destination=self.root))
+        self.assertEqual(local_evidence(s.s),[1,2,3])
+        self.assertIn("本地测试资料",verified_files(s.s["results"][-1]["receipt"])[0].read_text())
+        offline = Session.create(db,self.catalog,"不要联网，摘录公开网页，然后生成演示文稿")
+        self.assertNotIn("webdesk",[p["tool"] for p in propose(offline)])
+
+    def test_bad_format(self):
+        from src.assistant.tasks import step
+        s = Session.create(Journal(self.root/"db"),self.catalog,"生成副本")
+        with self.assertRaisesRegex(ValueError,"格式"):
+            s.plan([step("slides_build"),step("sheet_clean",source=1)])

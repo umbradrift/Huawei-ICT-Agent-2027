@@ -100,7 +100,7 @@ def dry_run(catalog,data,goal):
             tool = s.validate(item)
             fake = {"files":{"sample":"placeholder"}} if tool.mode=="create" or tool.key in {
                 "download","find","dated_find","locate_game","word","excel","slides","pdf","translate",
-                "batch","game_clip","daily_lab","submit_pack"} else {}
+                "batch","game_clip","daily_lab","submit_pack","webdesk"} else {}
             s.record(Output("模拟记录",receipt=fake,metrics={"count":1}))
             s = Session(db,catalog,db.load(s.s["id"]))
         if len(s.s["results"])!=len(items):

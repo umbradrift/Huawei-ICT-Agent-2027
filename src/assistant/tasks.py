@@ -161,7 +161,10 @@ class Session:
                 raise ValueError("该工具不支持文件交接。")
             if source > count:
                 earlier = self.catalog.tools[planned[source-count-1]["tool"]]
-                if earlier.mode != "create" and earlier.key not in {"download", "find", "dated_find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip", "daily_lab", "submit_pack"}:
+                from .exchange import OUTPUT_TYPE, CARDS, compatible
+                if earlier.key in OUTPUT_TYPE and tool.key in CARDS and not compatible(earlier.key,tool.key):
+                    raise ValueError("上游文件格式不适用，请换用兼容工具或独立选择输入。")
+                if earlier.mode != "create" and earlier.key not in {"download", "find", "dated_find", "locate_game", "word", "excel", "slides", "pdf", "translate", "batch", "game_clip", "daily_lab", "submit_pack", "webdesk"}:
                     raise ValueError("引用的前序工具不生成文件或候选。")
             elif not self.file_count(self.s["results"][source-1]):
                 raise ValueError("没有可用的文件交接结果。重新打开后请重新选择搜索候选。")
