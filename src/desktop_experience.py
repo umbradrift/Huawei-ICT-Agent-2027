@@ -79,7 +79,7 @@ class Lesson:
     def memory(self):
         title = f"{date.today()} 桌面操作 · {self.app.name} {self.app.version} · {self.goal} · 已确认 {len(self.steps)} 步"
         lines = [f"用户在 {self.app.name}（文件版本 {self.app.version}）完成了「{self.goal}」。",
-                 "助手逐步操作，用户已核对最终结果。以下为当时的界面线索，之后仍要重新观察并确认。"]
+                 "用户已核对操作步骤和最终结果。以下为当时的界面线索，之后仍要重新观察并确认。"]
         for i, step in enumerate(self.steps, 1):
             state = f"（原状态 {step.state}）" if step.state else ""
             lines.append(f"{i}. {LABELS[step.action]} · {step.role} · {step.name}{state}")

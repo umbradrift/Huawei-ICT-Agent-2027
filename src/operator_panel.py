@@ -11,6 +11,7 @@ from .game_research_service import brave_search
 from tkinter.scrolledtext import ScrolledText
 
 from .desktop_forms import chat_endpoint
+from .companion.learning import Learning
 from .desktop_operator import Halt, Outcome, model_step, run
 from .desktop_experience import Experience
 from .memory_history import feedback, mark_used
@@ -65,6 +66,10 @@ class OperatorPanel:
         self.button(line, "查软件教程", self.tutorial)
         self.button(line, "开始任务", lambda: self.start(False))
         self.button(line, "停止 · F8", self.cancel)
+        self.learning = Learning(self)
+        line = self.row()
+        for label, method in [("示范一步","begin"), ("保存示范","save"), ("试用后保存手册","keep"), ("查看或移除手册","manuals")]:
+            self.button(line,label,lambda m=method:self.learning.guard(getattr(self.learning,m)))
         self.status = tk.StringVar(w, "开始或确认动作后，请切回目标窗口。按 F8 停止后续步骤。")
         ttk.Label(w, textvariable=self.status, wraplength=700, padding=(14, 5)).pack(anchor="w")
         self.output = ScrolledText(w, wrap="word", padx=10, pady=8, height=10, state="disabled")
@@ -94,6 +99,8 @@ class OperatorPanel:
             return
         hint, query = guide(self.target.executable, self.goal.get("1.0", "end"))
         self.log(hint)
+        if self.app and self.app.version:
+            query += " " + self.app.version
         key = os.environ.get("ICT_BRAVE_SEARCH_KEY", "").strip()
         if not key:
             self.status.set("当前仅本机引导。联网查教程需要搜索和搜索审核配置。")
@@ -106,8 +113,10 @@ class OperatorPanel:
         query = simpledialog.askstring("核对公开搜索词", "可追加功能名称。仅将此搜索词发给 Brave，"
             f"结果发往 {audit.base} 审核。不要包含文件名和私人信息。", initialvalue=query, parent=self.window)
         if query and 0 < len(query.strip()) <= 180:
+            app, learning = self.app, self.learning
+            learning.draft = None
             self.service.submit(lambda: tutorial(query, lambda q: brave_search(q, key), audit.chat_text),
-                                lambda text: self.log("教程摘要 · 仅作参考\n" + text) if self.window.winfo_exists() else None)
+                                lambda text: learning.receive(app,query,text))
 
     def cancel(self):
         self.stop.set()
@@ -152,6 +161,7 @@ class OperatorPanel:
             return
         self.stop.clear()
         self.running = True
+        self.learning = Learning(self)
         self.target = self.app = None
         self.clear_lesson()
 
@@ -217,13 +227,14 @@ class OperatorPanel:
         self.running = True
         self.status.set("请在 20 秒内切回目标窗口。")
         learning = None
+        local_guide = ""
         self.log("开始本机检查。" if local else f"开始任务 · {MODES[mode]}")
 
         def stopped():
             return self.stop.is_set() or self.service.reviews.closed.is_set()
 
         def work():
-            nonlocal learning
+            nonlocal learning, local_guide
             try:
                 adapter = Operator(window, stopped, self.events.put)
                 adapter.resume()
@@ -234,7 +245,10 @@ class OperatorPanel:
                     if view["private"] or view["limited"]:
                         lines.append("存在敏感项或列表不完整，禁止视觉补充。")
                     elif not stopped():
-                        lines.insert(0, guide(window.executable, goal, view["controls"])[0])
+                        from .desktop_experience import safe_name
+                        controls = [c for c in view["controls"] if safe_name(c["name"])]
+                        local_guide = guide(window.executable, goal, controls)[0]
+                        lines.insert(0, local_guide)
                     return Outcome("local", "\n".join(lines) or "无可读控件。", ())
                 if app and app.version:
                     try:
@@ -255,6 +269,9 @@ class OperatorPanel:
             self.poll_remaining()
             title = TITLES.get(result.status, "本机控件 · 未发送")
             self.status.set(title)
+            if (local and app and app.version and local_guide and not stopped() and result.status=="local"):
+                self.learning.draft = f"{app.name} {app.version}\n来源 · 内置引导与本机可见控件\n{local_guide}"
+                self.log("已生成本机临时手册，可在亲自试用后保存。")
             if learning and learning.used_id:
                 try:
                     key, run_id = learning.used_id, learning.run_id
