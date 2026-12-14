@@ -633,3 +633,16 @@ python -m scripts.check_delivery 执行 125 种已知路由的 375 个问法，5
   - Windows 本机依次执行两步并逐文件 SHA-256 核验，生成 `1-sample.txt` 与 `清单.txt`（状态均为 `ok`）；
   - 第 2 轮云端 `GLM-5.4`（25.59 s）返回 `finish` 并准确引用 `evidence: [1, 2]` 结案（`state=done`）；
   - v2 计量账本记录完整：`输入 1954、输出 2229、有效 2、异常 0`。
+
+## 2026-12-14 · AgentArts v4 (DeepSeek-V4.1-Flash-1214) 七大核心功能云端全链路实测通过
+
+- 华为云账号解冻后，将 `ict-windows-planner` 更新并发布为 **`v4`**（`ICT_CHAT_BASE_URL=https://api.deepseek.com/v1`、`ICT_CHAT_MODEL=deepseek-flash` 对应最新 `DeepSeek-V4.1-Flash-1214`，状态 `正常`，公网端点不变）。
+- 使用正式打包的 Windows 客户端 `.venv` 对真实云端 `v4` 端点完成 7 项核心能力端到端实测（均采用 v2 协议 + Layout G）：
+  1. **云端协议与 401 鉴权拦截**：v1 探测 200、v2 协商 200、错误密钥返回 HTTP 401；
+  2. **网页正文提取 → SHA-256 校验清单闭环**：2 轮云端调用（10.21 s / 6.36 s）完成规划、Windows 本机执行 `#1 page_text` 与 `#2 manifest`（均 `ok`）并结案；
+  3. **办公表格体检 (`sheet_audit`)**：2 轮云端调用（8.28 s / 7.49 s）完成本机 CSV 缺失/重复行体检并结案；
+  4. **文件查找与拒绝备份风控**：设置 `denied=["backup"]` 后，云端 1214 严格遵守拒绝边界，全程未提议 `backup`；
+  5. **Windows 真机只读诊断与失败重规划**：`developer` 真机执行 `ok`，受限环境 `hardware` 失败时云端未伪造结案而是主动 `search`/`expand` 触发失败重规划；
+  6. **文档字数统计 (`doc_stats`)**：追问确认 → 本机只读统计 `ok` → 云端引用 `evidence: [1]` 结案且严格遵守“详情仅本机显示”隐私边界；
+  7. **队友「东京民宿助手工作流」(`tokyo_homestay`) 隔离规划**：云端准确识别第 149 项工具的联网与隐私限制，外发前主动向用户 `ask` 确认授权。
+- 同容器离线对比实测显示 `DeepSeek-V4.1-Flash-1214` 配合 v2 Layout G 实测缓存命中率达 **82%–83%**，命中轮次耗时仅 **0.86–2.78 s**。
