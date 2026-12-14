@@ -43,6 +43,42 @@ class CrossCheck(TestCase):
         with self.assertRaises((OSError,ValueError)):
             sources(self.ctx)
 
+    def interrupted(self):
+        from unittest.mock import patch
+        self.s.plan([step("cross_check")])
+        with patch.object(self.s,"record",side_effect=SystemExit),self.assertRaises(SystemExit):
+            self.s.perform(self.ctx)
+        db = Journal(self.root/"db")
+        return Session(db,build(),db.load(self.s.s["id"]))
+
+    def test_restart_no_replay(self):
+        from src.assistant.tasks import Conflict
+        s = self.interrupted()
+        stale = Session(s.db,build(),s.db.load(s.s["id"]))
+        self.assertNotIn("staged",s.payload())
+        with self.assertRaises(Conflict):
+            s.recover_output()
+        s.recover_output(approved=True)
+        with self.assertRaises(Conflict):
+            stale.recover_output(approved=True)
+        self.assertEqual(len(list(self.root.glob("ICT-*"))),1)
+        self.assertEqual(len(s.s["results"]),1)
+        self.assertFalse(s.s["staged"])
+        self.assertEqual(s.file_count(s.s["results"][0]),4)
+        s.undo(1)
+        self.assertFalse(Path(stale.s["staged"]["root"]).exists())
+
+    def test_partial_refused(self):
+        s = self.interrupted()
+        (Path(s.s["staged"]["root"])/"简报.txt").write_bytes(b"bad")
+        with self.assertRaises(ValueError):
+            s.recover_output(approved=True)
+        with self.assertRaises(ValueError):
+            s.reconcile(True,"忽略")
+        self.assertFalse(s.s["results"])
+        s.reconcile(False,"记录未完成")
+        self.assertEqual(s.s["results"][0]["status"],"unconfirmed")
+
     def test_false_total(self):
         files,rows = prepare(self.ctx,sources(self.ctx))
         with self.assertRaises(ValueError):

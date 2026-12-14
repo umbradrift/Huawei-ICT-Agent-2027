@@ -807,6 +807,17 @@ class TaskCenter:
             if confirm(self.window, "重新核对撤回结果", session.s["pending"]):
                 self.background(lambda: session.resolve_withdrawal(session.s["withdrawal"]))
             return
+        if session.s.get("staged"):
+            receipt = session.s["staged"]
+            answer = messagebox.askyesnocancel("恢复中断的副本",
+                "请先确认原进程已停止，并核对文件用途和内容。\n"+receipt["root"]+
+                f"\n预计 {len(receipt['files'])} 个文件。是将复读并核对清单，匹配才登记，不会再次写入。"
+                "否将记录未完成并保留现场。取消可稍后处理。",parent=self.window,default="cancel")
+            if answer is True:
+                self.background(lambda:session.recover_output(approved=True))
+            elif answer is False:
+                session.reconcile(False,"本人未确认副本，现场保留。")
+            return
         ok = messagebox.askyesnocancel("核对实际状态", "先确认旧操作已经停止。实际目标已达成吗？\n"
                                        "是：记录已核对。否：记录未完成。取消：保持待核对。",
                                        parent=self.window, default="cancel")

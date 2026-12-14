@@ -340,7 +340,7 @@ class Session:
         if destination:
             from .outputs import output_dir
             pending = "本次预定输出位置  " + str(output_dir(destination, token))
-        self.change("claim", state="running", token=token, pending=pending)
+        self.change("claim", state="running", token=token, pending=pending, staged=None)
         return tool
 
     def perform(self, ctx):
@@ -363,6 +363,13 @@ class Session:
 
     def _perform(self, item, tool, ctx, token):
         ctx.token = token
+        def checkpoint(receipt):
+            self.require("running")
+            if (self.s.get("staged") or self.s.get("token")!=token or
+                    self.s.get("pending")!="本次预定输出位置  "+receipt["root"]):
+                raise Conflict("副本与当前任务不匹配。")
+            self.change("prepare_output",staged=deepcopy(receipt))
+        ctx.before_write = checkpoint if tool.mode=="create" else None
         started = monotonic()
         try:
             if item["source"]:
@@ -390,11 +397,18 @@ class Session:
                 ctx.scope,ctx.derived = self.s["id"],self.derived
             with stage(self.s["id"],tool.key):
                 result = self.catalog.execute(tool.key, item["args"], ctx)
+        except Conflict:
+            raise
         except InterruptedError:
             result = Output("已停止，必要时核对本机输出。", status="stopped")
         except Exception as exc:
             from ..desk.execution import failure
             result = Output(failure(exc), str(exc)[:500], status="failed")
+        finally:
+            ctx.before_write = None
+        if self.s.get("staged") and result.status!="ok":
+            self.change("incomplete_output",state="verify",pending=self.s["pending"]+"\n写入未确认。请检查目录，勿重复执行。")
+            return
         if tool.key == "versions_diff" and result.status == "ok":
             self.review_detail = result.local
             self.change("compare_review", state="verify",
@@ -417,6 +431,25 @@ class Session:
         self.change("handoff", state="verify")
         return open_panel(item["tool"])
 
+    def recover_output(self, *, approved=False):
+        """Attach only the already written, exact set. Never invoke an adapter."""
+        from .outputs import verified_files
+        self.require("running","verify")
+        receipt = self.s.get("staged")
+        token = self.s.get("token")
+        with _guard:
+            if (approved is not True or not receipt or token in _active or not token or
+                    Path(receipt["root"]).name!="ICT-"+token or self.s.get("withdrawal") or
+                    self.db.load(self.s["id"])["rev"]!=self.s["rev"]):
+                raise Conflict("未授权、任务仍在执行或状态已变化。")
+        paths = verified_files(receipt)
+        if self.s["queue"][0]["tool"]=="cross_check":
+            from ..desk.reconcile import verify_receipt
+            verify_receipt(receipt)
+        metrics = dict(files=len(paths),bytes=sum(p.stat().st_size for p in paths))
+        self.record(Output("本人已核对中断前的副本，文件清单与摘要一致。",receipt["root"],
+                           metrics,receipt,status="ok"))
+
     def reconcile(self, success, text):
         self.require("verify", "running")
         with _guard:
@@ -424,6 +457,8 @@ class Session:
                 raise Conflict("另一窗口仍在执行该步骤。")
         if s := self.s.get("withdrawal"):
             return self.resolve_withdrawal(s)
+        if success and self.s.get("staged"):
+            raise ValueError("请先复核已写副本。")
         self.record(Output(short(text, 500), status="confirmed" if success else "unconfirmed"))
         self.review_detail = ""
 
@@ -460,7 +495,7 @@ class Session:
         retry = s["queue"] if output.status in ("failed","missing","stopped") and not remaining else []
         self.change("result", state=state, results=s["results"]+[row], queue=remaining, denied=denied,
                     retry_tail=retry if len(retry)>1 else [],
-                    error=message, token="", pending="", branch=s.get("branch",{}) if remaining and not alternate else {})
+                    error=message, token="", pending="", staged=None, branch=s.get("branch",{}) if remaining and not alternate else {})
         self.private[n] = output.local
         if state=="ready" and s.get("recovery") and output.status in ("failed","missing"):
             from ..desk.planning import ALTERNATIVES

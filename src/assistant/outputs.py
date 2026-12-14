@@ -61,6 +61,10 @@ def publish(ctx, files, label):
             raise ValueError("文件名与目录冲突。")
     root.mkdir()
     identity = _identity(_checked_path(root.parent, root))[:2]
+    receipt = {"root": str(root), "files": hashes, "identity": list(identity)}
+    checkpoint = getattr(ctx,"before_write",None)
+    if checkpoint:
+        checkpoint(receipt)
     try:
         for name, data in files.items():
             ctx.check()
@@ -76,7 +80,6 @@ def publish(ctx, files, label):
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
-        receipt = {"root": str(root), "files": hashes, "identity": list(identity)}
         verified_files(receipt)
     except Exception as exc:
         # Do not delete unexpected content after a crash, cancellation or directory swap.
