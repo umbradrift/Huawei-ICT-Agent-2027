@@ -402,6 +402,24 @@ class TaskCenter:
             from ..desk.objectives import local_evidence
             from ..desk.intent import finish_issue
             report = summary(session)
+            if session.s["state"]=="ready" and not session.s.get("retry_tail"):
+                from ..desk.intent import evidence_issue
+                replaced = {r["replaces"] for r in session.s["results"] if r.get("replaces") and r["status"]=="ok"}
+                broken = [r["id"] for r in session.s["results"] if r["status"]=="ok" and r["id"] not in replaced
+                          and r["receipt"].get("files") and evidence_issue(r)]
+                if broken:
+                    from ..desk.dependencies import repair_graph
+                    from ..desk.execution import preview
+                    try:
+                        draft,links,origins = repair_graph(session,broken)
+                    except ValueError as exc:
+                        return messagebox.showinfo("无法自动重建",report+"\n"+str(exc),parent=self.window)
+                    edges = "\n".join(f"#{n} 汇合 {ids}" for n,ids in links.items())
+                    if confirm(self.window,"只重建无法核验的副本及下游，保留旧版",
+                               preview(session,draft)+"\n"+edges):
+                        self.continuous.set(False)
+                        session.change("repair",queue=draft,repair_links=links,repair_origins=origins,state="review",error="")
+                    return
             refs = local_evidence(session.s)
             if not refs or finish_issue(session.s, refs):
                 messagebox.showinfo("目标、证据和依赖",report,parent=self.window)
@@ -659,8 +677,9 @@ class TaskCenter:
             from .exchange import CARDS
             rows = [r for r in self.active.s["results"] if r["status"]=="ok" and r["receipt"].get("files")]
             if not batch and len(rows)>=2 and tool.key in set(CARDS) | {"checked_zip"}:
+                recommended = self.active.s.get("repair_links",{}).get(str(len(self.active.s["results"])+1),[])
                 raw = simpledialog.askstring("多路输入","按顺序填写结果编号，用空格分隔。留空手选文件。\n"+
-                    "\n".join(f"#{r['id']} {r['tool']} · {len(r['receipt']['files'])} 份" for r in rows),parent=self.window)
+                    "\n".join(f"#{r['id']} {r['tool']} · {len(r['receipt']['files'])} 份" for r in rows),initialvalue=" ".join(map(str,recommended)),parent=self.window)
                 if raw is None:
                     return None
                 if raw.strip():

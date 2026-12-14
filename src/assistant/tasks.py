@@ -101,6 +101,9 @@ class Session:
     def change(self, kind, **updates):
         if "queue" in updates and kind not in ("claim","result","parallel","studio"):
             updates.setdefault("branch",{})
+        if "queue" in updates and (kind not in ("result","parallel") or not updates["queue"]):
+            updates.setdefault("repair_links",{})
+            updates.setdefault("repair_origins",{})
         if "queue" in updates and kind not in ("pause", "resume"):
             updates.setdefault("retry_tail", [])
             updates.setdefault("retry_rebased", False)
@@ -362,6 +365,9 @@ class Session:
         tool = self.validate(item)
         if tool.mode == "panel":
             raise ValueError("请使用专项交接。")
+        expected = self.s.get("repair_links",{}).get(str(len(self.s["results"])+1))
+        if expected and tuple(expected)!=ctx.sources:
+            raise ValueError("重建输入与计划不符，请重新规划。")
         ctx.check()
         with _guard:
             if ctx.sources:
@@ -503,6 +509,9 @@ class Session:
         n = len(s["results"])+1
         row = dict(id=n, step=item, tool=item["tool"], fact=output.fact[:1200], metrics=output.metrics,
                    status=output.status, receipt=output.receipt, at=datetime.now(timezone.utc).isoformat())
+        original = s.get("repair_origins",{}).get(str(n))
+        if original and output.status=="ok":
+            row["replaces"] = original
         if s.get("input_ids"):
             row["sources"] = s["input_ids"]
         if s.get("token"):

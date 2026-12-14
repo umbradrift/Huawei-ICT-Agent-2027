@@ -97,3 +97,22 @@ class Adaptive(TestCase):
         self.assertEqual(history[0][:3],("近期连续失败，建议回退",3,5))
         self.assertNotIn("机密",str(history))
         self.assertNotIn("私有路径",str(history))
+
+    def test_repair_only_damaged_branch(self):
+        from src.desk.dependencies import repair_graph
+        self.sources()
+        self.t.perform(Context(self.root,sources=(2,1),destination=self.root))
+        path, = verified_files(self.t.s["results"][0]["receipt"])
+        path.write_text("changed")
+        draft,links,origins = repair_graph(self.t,[1])
+        self.assertEqual([p["tool"] for p in draft],["page_text","manifest"])
+        self.assertEqual(links,{"5":[2,4]})
+        self.t.change("repair",queue=draft,repair_links=links,repair_origins=origins,state="review")
+        self.t.perform(Context(self.root,inputs=(self.root/"alpha.html",),destination=self.root))
+        t = Session(self.db,self.catalog,self.db.load(self.t.s["id"]))
+        with self.assertRaises(ValueError):
+            t.perform(Context(self.root,sources=(4,2),destination=self.root))
+        t.perform(Context(self.root,sources=(2,4),destination=self.root))
+        self.assertEqual([r["replaces"] for r in t.s["results"][-2:]],[1,3])
+        self.assertEqual(path.read_text(),"changed")
+        self.assertFalse(t.s["repair_links"])

@@ -186,3 +186,33 @@ def recovery_draft(session):
         return draft
     except ValueError:
         return []
+
+
+def repair_graph(session, broken):
+    """Build a minimal forward slice. No output contents or old grants are copied."""
+    s = session.s
+    session.require("ready")
+    rows = s["results"]
+    if s["queue"] or s.get("retry_tail") or not broken or not set(broken)<={
+            r["id"] for r in rows if r["status"]=="ok" and r["receipt"].get("files")}:
+        raise ValueError("需先处理待办，或选择有效的历史副本。")
+    remap, links, draft = {}, {}, []
+    for row in rows:
+        n = row["id"]
+        item = deepcopy(row["step"])
+        parents = row.get("sources",[])
+        if n not in broken and item["source"] not in remap and not remap.keys() & set(parents):
+            continue
+        if row["status"] not in ("ok","confirmed"):
+            continue
+        tool = session.catalog.tools[item["tool"]]
+        if tool.mode not in ("read","create") or tool.source not in ("files","convert"):
+            raise ValueError("依赖链涉及专项操作，请单独规划。")
+        remap[n] = len(rows)+len(draft)+1
+        item["source"] = remap.get(item["source"],item["source"])
+        if parents:
+            links[str(remap[n])] = [remap.get(p,p) for p in parents]
+        item["why"] = f"重建原结果 #{n}，请重新核对输入和输出位置。"
+        draft.append(item)
+    session.validate_plan(draft,model=False,recipe=True)
+    return draft,links,{str(new):old for old,new in remap.items()}

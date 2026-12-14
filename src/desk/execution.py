@@ -74,6 +74,8 @@ def resize(session, text):
 def segment(session):
     session.require("review")
     s = session.s
+    if s.get("repair_links"):
+        raise ValueError("重建多路输入时请逐步核对。")
     chosen = []
     for i, item in enumerate(s["queue"][:4]):
         key = item["tool"]
