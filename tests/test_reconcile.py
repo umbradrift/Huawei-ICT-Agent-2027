@@ -1,0 +1,71 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from concurrent.futures import ThreadPoolExecutor
+from unittest import TestCase
+from unittest.mock import Mock
+from src.assistant.builtin import build
+from src.assistant.catalog import Context
+from src.assistant.tasks import Session,Journal,step
+from src.assistant.exchange import workbook
+from src.desk.reconcile import prepare,verify,sources
+from src.desk.ports import Node,compile_plan,diff
+from src.desk.derived import Derived
+
+
+class CrossCheck(TestCase):
+    def setUp(self):
+        d = TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = self.root = Path(d.name)
+        rows = {"a.html":"<table><tr><th>组</th><th>名</th></tr><tr><td>1</td><td>A</td></tr></table>",
+                "a/t.csv":"组,名\n1,A\n1,B","b/t.csv":"组,名\n2,C","notice.txt":"请核对"}
+        for name,body in rows.items():
+            (p/name).parent.mkdir(exist_ok=True)
+            (p/name).write_text(body,encoding="utf8")
+        self.ctx = Context(p,inputs=tuple(p/name for name in rows),destination=p)
+        self.s = Session.create(Journal(p/"db"),build(),"多源核对")
+
+    def test_session(self):
+        self.s.plan([step("cross_check")])
+        self.s.perform(self.ctx)
+        r = self.s.s["results"][0]
+        self.assertEqual(r["status"],"ok",self.s.private)
+        self.assertEqual(r["metrics"]["rows"],3)
+        self.assertEqual(len(r["receipt"]["files"]),4)
+        data = sources(self.ctx)
+        self.ctx.inputs = self.ctx.inputs[::-1]
+        self.assertEqual(data,sources(self.ctx))
+        prepare(self.ctx,data)
+        self.assertEqual(self.s.derived.saved,3)
+        (self.root/"b/t.csv").unlink()
+        with self.assertRaises((OSError,ValueError)):
+            sources(self.ctx)
+
+    def test_false_total(self):
+        files,rows = prepare(self.ctx,sources(self.ctx))
+        with self.assertRaises(ValueError):
+            verify(files["明细.xlsx"],workbook([["组","数量"],["1",999]]),rows)
+
+    def test_graph(self):
+        a = Node("a","text")
+        b = Node("b","table",(("a","text"),))
+        c = Node("c","table",(("b","table"),))
+        before = compile_plan([a,b,c])
+        self.assertEqual(before,compile_plan([c,b,a]))
+        after = compile_plan([a,b,Node("c","table",c.ports,"new")])
+        self.assertEqual(diff(before,after),dict(a="保留",b="保留",c="待核对"))
+        for nodes in ([b],[a,a],[Node("a","text",(("a","text"),))],[Node("a","table"),b]):
+            with self.assertRaises(ValueError):
+                compile_plan(nodes)
+
+    def test_merge_and_revoke(self):
+        cache = Derived()
+        fn = Mock(return_value=b"ok")
+        with ThreadPoolExecutor(10) as pool:
+            self.assertEqual(list(pool.map(lambda _:cache.get("p","k",fn),range(10))),[b"ok"]*10)
+        fn.assert_called_once()
+        cache.get("q","k",fn)
+        self.assertEqual(fn.call_count,2)
+        with self.assertRaises(InterruptedError):
+            cache.get("r","k",lambda:cache.clear() or b"expired")
+        self.assertFalse(cache.rows)

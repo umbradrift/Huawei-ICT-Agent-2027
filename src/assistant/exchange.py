@@ -18,6 +18,7 @@ WEB = {".html",".htm"}
 PDF = {".pdf"}
 # The first phrase doubles as an unambiguous local planning cue.
 CARDS = {
+    "cross_check":("多源核对","多表与网页核对","明细、分组、简报与来源清单",TABLE|WEB|{".txt"}),
     "word_layout":("报告自动排版","Word排版 文档加目录","Word 课程报告、目录和页码",office.DOCS),
     "sheet_clean":("清洗表格","表格去重 清洗Excel","清洗结果和统计图表",TABLE),
     "slides_build":("生成演示文稿","制作PPT 生成幻灯片","从材料提纲生成带讲稿的 PPTX",office.DOCS),
@@ -327,6 +328,9 @@ def transform(ctx,key,docs):
 
 
 def run(ctx,key):
+    if key=="cross_check":
+        from ..desk.reconcile import run as reconcile
+        return reconcile(ctx)
     title,_,_,allowed = CARDS[key]
     docs = inputs(ctx,allowed,maximum=12,limit=32*MIB)
     result = transform(ctx,key,docs)
@@ -340,6 +344,8 @@ def register(catalog):
         read = key in READ_ONLY
         extensions = "、".join(sorted(allowed)) if allowed else "普通文件"
         help_text = f"本机处理 1–12 个输入，共计不超过 32 MiB。{extensions}。"
+        if key=="cross_check":
+            help_text = "本机读取一份单表 HTML、两份 CSV/XLSX 和一份 TXT 通知，共 32 MiB。整行去重，首列分组，通知原文和文件名写入副本，需人工核对。"
         if allowed==WEB:
             help_text += "仅用户导出的 UTF-8 HTML，每份 2 MiB，静态解析，不访问链接。"
         if allowed==TABLE:
@@ -366,7 +372,7 @@ CUES["webdesk"] = r"公开网页摘录|多标签摘录|摘录公开网页"
 
 def compatible(upstream,downstream):
     ext = OUTPUT_TYPE.get(upstream)
-    return bool(ext and downstream in CARDS and (not CARDS[downstream][-1] or ext in CARDS[downstream][-1]))
+    return bool(ext and downstream!="cross_check" and downstream in CARDS and (not CARDS[downstream][-1] or ext in CARDS[downstream][-1]))
 
 
 def requests(state,goal):

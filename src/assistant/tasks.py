@@ -97,6 +97,8 @@ class Session:
         self.db, self.catalog, self.s = journal, catalog, state
         self.private = {}
         self.candidates = {}
+        from ..desk.derived import Derived
+        self.derived = Derived()
         self.review_detail = ""
 
     @classmethod
@@ -394,6 +396,8 @@ class Session:
             if current["rev"]!=self.s["rev"] or current["token"]!=token:
                 raise Conflict("任务已变更。")
             from .meter import stage
+            if tool.key=="cross_check":
+                ctx.scope,ctx.derived = self.s["id"],self.derived
             with stage(self.s["id"],tool.key):
                 result = self.catalog.execute(tool.key, item["args"], ctx)
         except InterruptedError:
