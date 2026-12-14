@@ -13,6 +13,32 @@ from src.desk.intent import summary
 
 
 class Continuity(unittest.TestCase):
+    def test_plan_delta_rebase_and_changed_parent(self):
+        from src.desk.intent import plan_delta,compare
+        self.task.plan([self.find])
+        self.search()
+        a = [self.find,step("manifest",source=2),step("doc_stats")]
+        b = [a[2],step("find",{"keyword":"报告"},why="描述变化"),step("manifest",source=3)]
+        self.assertIn("2. ",compare(self.task,b).splitlines()[0])
+        diff = plan_delta(self.task,a,b)
+        self.assertEqual(diff.count("调序自"),3)
+        b[1]["args"]["keyword"] = "材料"
+        diff = plan_delta(self.task,a,b)
+        self.assertIn("参数变化",diff)
+        self.assertIn("来源或上游变化",diff)
+        self.assertIn("移除原 #3",plan_delta(self.task,a,a[:1]))
+        self.assertIn("新增",plan_delta(self.task,a,a+[a[0]]))
+
+    def test_cancel_note_retains_pending(self):
+        self.task.plan([self.find])
+        panel = Mock(catalog=self.task.catalog)
+        panel.require.return_value = self.task
+        with patch("src.assistant.panel.simpledialog.askstring",return_value="换一个目标"),patch(
+                "src.assistant.panel.confirm",return_value=False):
+            TaskCenter.note(panel)
+        self.assertEqual(self.reopen().s["queue"],[self.find])
+        self.assertEqual(self.task.s["notes"],[])
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

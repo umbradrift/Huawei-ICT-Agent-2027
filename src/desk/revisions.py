@@ -1,6 +1,5 @@
 """Per-output versions. Only a user-selected result in this task may supply bytes."""
 from hashlib import sha256
-from pathlib import Path
 import json
 import stat
 

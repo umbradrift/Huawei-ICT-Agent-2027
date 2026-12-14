@@ -405,17 +405,18 @@ class TaskCenter:
                 session.decide(dict(action="finish", answer="已通过本机核验并由本人确认。", evidence=refs))
 
     def prune(self):
-        from ..desk.intent import without,compare
+        from ..desk.intent import without,compare,plan_delta
         session = self.require()
         index = select_one(self.window,"移除此项和依赖它的后续步骤",
                            [self.catalog.tools[p["tool"]].title for p in session.s["queue"]])
         if index is not None:
             steps = without(session,index)
-            if confirm(self.window,"保留以下未执行步骤",compare(session,steps) or "清空待办"):
+            changes = plan_delta(session,session.s["queue"],steps)
+            if confirm(self.window,"核对移除范围",changes+"\n\n"+(compare(session,steps) or "清空待办")):
                 session.change("prune",queue=steps,state="review" if steps else "ready")
 
     def local_plan(self):
-        from ..desk.intent import compare,clarify
+        from ..desk.intent import compare,clarify,plan_delta
         session = self.require()
         session.require("ready","review","paused","ask")
         from ..desk.objectives import describe, parse
@@ -441,8 +442,17 @@ class TaskCenter:
             if choice:
                 steps = other
         text = preview(session,steps)
-        if session.s["queue"]:
-            text = "当前方案\n"+compare(session,session.s["queue"])+"\n\n候选方案\n"+text
+        current = session.s["queue"]
+        if not current and session.s.get("retry_tail"):
+            from ..desk.execution import retry_tail
+            try:
+                current = retry_tail(session)
+            except ValueError:
+                current = []
+            text = "替换后原重试计划将清空。\n"+text
+        if current:
+            text = (plan_delta(session,current,steps)+"\n\n当前方案\n"+compare(session,current)
+                    +"\n\n候选方案\n"+text)
         if confirm(self.window,"仅替换未执行计划，保留已有结果",text):
             session.validate_plan(steps, model=False, recipe=True)
             session.change("replan",state="review",queue=steps,error="",question="")
@@ -824,6 +834,12 @@ class TaskCenter:
             if resize(session, message):
                 self.continuous.set(False)
                 return
+            pending = session.s["queue"] or session.s.get("retry_tail",[])
+            if pending:
+                names = "\n".join(self.catalog.tools[item["tool"]].title for item in pending)
+                if not confirm(self.window,"确认更新目标",
+                               f"将清空以下 {len(pending)} 步待办或重试计划，保留已完成结果。\n{names}\n\n补充内容：{message}"):
+                    return
             session.note(message)
             if self.continuous.get():
                 self.advance()

@@ -276,10 +276,55 @@ def summary(session):
 def compare(session,steps):
     from ..assistant.catalog import MODES
     rows = []
-    for n,p in enumerate(steps,1):
+    for n,p in enumerate(steps,len(session.s["results"])+1):
         tool = session.catalog.tools[p["tool"]]
         times = [r["elapsed_ms"] for r in session.s["results"] if r["tool"]==tool.key and "elapsed_ms" in r]
         cost = f"历史均值 {sum(times)//len(times)} ms" if times else "暂无耗时"
         dep = f" ← #{p['source']}" if p["source"] else ""
         rows.append(f"{n}. {tool.title}{dep} · {MODES[tool.mode]} · {cost} {p['args']} · {p['why']}")
     return "\n".join(rows)
+
+
+def plan_delta(session, old, new):
+    """Compare pending operations by lineage, independent of renumbering or prose."""
+    from collections import Counter
+    import json
+
+    start = len(session.s["results"])+1
+
+    def lineage(items):
+        keys, counts = {}, Counter()
+        for n,p in enumerate(items,start):
+            parent = keys.get(p["source"],p["source"])
+            key = (p["tool"],json.dumps(p["args"],sort_keys=True),parent)
+            counts[key] += 1
+            keys[n] = (key,counts[key])
+        return keys
+
+    before,after = lineage(old),lineage(new)
+    lookup = {key:n for n,key in before.items()}
+    remaining = set(before)-{lookup[key] for key in after.values() if key in lookup}
+    lines = ["待办变化 · 仅比较工具、参数和来源，仍须核对实际输入"]
+    for n,key in after.items():
+        tool,args,parent = key[0]
+        title = session.catalog.tools[tool].title
+        if key in lookup:
+            prev = lookup[key]
+            label = "保留" if prev==n else f"调序自 #{prev}"
+        else:
+            prev = next((i for i in sorted(remaining) if before[i][0][0]==tool),None)
+            if prev is None:
+                label = "新增"
+            else:
+                remaining.remove(prev)
+                _,prior,source = before[prev][0]
+                changes = []
+                if prior!=args:
+                    changes.append("参数变化")
+                if source!=parent:
+                    changes.append("来源或上游变化")
+                label = f"原 #{prev} · "+("、".join(changes) or "重复项调整")
+        lines.append(f"#{n} {title} · {label}")
+    for i in sorted(remaining):
+        lines.append(f"移除原 #{i} "+session.catalog.tools[before[i][0][0]].title)
+    return "\n".join(lines)
