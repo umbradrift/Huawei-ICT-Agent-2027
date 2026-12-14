@@ -316,7 +316,8 @@ class TaskCenter:
 
     def planner_call(self,session,mode,endpoint,data,role):
         from . import meter
-        from .runtime import decide
+        from .runtime import check_summary
+        check_summary(data)
         import os
         layout = os.getenv("ICT_PLANNER_LAYOUT","A")
         if layout not in ("A","G"):
@@ -330,12 +331,8 @@ class TaskCenter:
                 else:
                     with meter.stage(session.s["id"],role,"A",mode), meter.attempt(endpoint.model,role):
                         result = endpoint.invoke(session.s["id"],data)
-            elif layout=="G":
-                from .runtime import envelope
-                payload = dict(envelope(data),version=2,revision=rev,call_id="0"*32,layout="G")
-                result = decide(payload,endpoint,local=True)["decision"]
             else:
-                result = structured(endpoint,PROMPT,data)
+                result = structured(endpoint,PROMPT,data,layout=layout)
         if session.db.load(session.s["id"])["rev"]!=rev:
             raise ValueError("任务已变化，请重新规划。")
         return result

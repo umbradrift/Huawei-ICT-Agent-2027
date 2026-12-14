@@ -35,8 +35,22 @@ class Meter(unittest.TestCase):
             m.ledger.reset()
         self.assertFalse(m.ledger.rows)
 
+    def test_direct_layout_only_changes_encoding(self):
+        from src.desktop_forms import structured
+        from unittest.mock import Mock
+        endpoint = Mock()
+        endpoint.chat_text.return_value = '{"action":"ask","question":"确认"}'
+        data = dict.fromkeys(reversed(m.FIELDS),[])
+        for layout in ("A","G"):
+            structured(endpoint,"固定提示",data,layout=layout)
+        a,g = [call.args[0] for call in endpoint.chat_text.call_args_list]
+        self.assertEqual(a[0],g[0])
+        self.assertEqual(json.loads(a[1]["content"]),json.loads(g[1]["content"]))
+        self.assertLess(len(g[1]["content"]),len(a[1]["content"]))
+
     def test_replay(self):
         data=dict.fromkeys(m.FIELDS,[])
+        data.update(goal="演练",group="",groups={},query="",page=0,more=False,error="")
         self.assertEqual(json.loads(m.encode(data,"G")),data)
         rt=Runtime("https://example.invalid","dummy")
         model=Endpoint("local","secret","key")

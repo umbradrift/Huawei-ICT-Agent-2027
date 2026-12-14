@@ -41,6 +41,21 @@ class AgentArtsTransport(unittest.TestCase):
                 self.task.decide(rt.invoke(self.task.s["id"], self.payload))
             self.assertEqual(self.task.s["state"], "ready")
 
+    def test_v2_summary_rejects_nested_private_data(self):
+        rt = Runtime("https://example.invalid","dummy")
+        from src.assistant.runtime import check_summary
+        check_summary(dict(self.payload,results=[dict(id=1,tool="network",status="ok",at="",fact="",file_count=0,
+                                                metrics={"probe_ms":[1.2,3],"missing":["git"]})]))
+        bad = [dict(hints=["local-id"]),dict(cards=[dict(self.payload["cards"][0],path="private")]),
+               dict(manuals=[{"id":"x","token":"dummy"}]),
+               dict(results=[dict(id=1,tool="health",status="ok",at="",fact="",file_count=0,
+                                  metrics={"private":{"receipt":"local"}})])]
+        with patch.object(Runtime,"_request") as send:
+            for change in bad:
+                with self.assertRaises(ValueError):
+                    rt.measured("s",dict(self.payload,**change),1,"G")
+            send.assert_not_called()
+
     def test_invalid_fields_and_endpoints(self):
         for address in ["http://example.invalid/runtimes/test/invocations", "https://example.invalid/other"]:
             with patch.dict(os.environ, {"AGENTARTS_RUNTIME_ENDPOINT":address, "AGENTARTS_RUNTIME_API_KEY":"sample"}):

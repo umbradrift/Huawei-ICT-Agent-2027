@@ -29,7 +29,43 @@ def envelope(state):
     return {"version": VERSION, "state": state}
 
 
-def decide(payload, model=None, *, local=False):
+def check_summary(state):
+    """No local receipts, candidate paths, permission objects or raw memory IDs."""
+    envelope(state)
+    def require(test):
+        if not test:
+            raise ValueError("规划摘要包含未声明字段或不兼容的值。")
+    for field in ("notes","denied","cards","manuals","hints","results"):
+        require(type(state[field])==list)
+    require(type(state["groups"])==dict and all(type(k)==type(v)==str for k,v in state["groups"].items()))
+    require(type(state["more"])==bool and type(state["page"])==int and state["page"]>=0)
+    require(all(type(t)==str for t in (state["goal"],state["error"],state["group"],state["query"],
+                                        *state["notes"],*state["denied"])))
+    schemas = {"cards":"id name group effect","hints":"kind title detail",
+               "manuals":"id name effect input risk args output confirmation undo on_error limits"}
+    for key,fields in schemas.items():
+        for item in state[key]:
+            require(type(item)==dict and set(item)==set(fields.split()))
+            require(all(type(value)==str for name,value in item.items() if name!="args"))
+            if key=="manuals":
+                require(type(item["args"])==dict)
+                for name,spec in item["args"].items():
+                    require(type(name)==str and (type(spec)==str or
+                            type(spec) in (tuple,list) and all(type(x) in (int,str) for x in spec)))
+    for i,row in enumerate(state["results"],1):
+        require(type(row["id"])==int and row["id"]==i and type(row["file_count"])==int and row["file_count"]>=0)
+        require(all(type(row[k])==str for k in ("tool","status","fact","at")))
+        require(type(row["metrics"])==dict)
+        for k,v in row["metrics"].items():
+            require(type(k)==str)
+            if type(v)==list:
+                require(len(v)<=100 and all(type(x) in (int,float) or
+                        (k=="missing" and x in ("python","pip","git","node","npm","java","javac")) for x in v))
+            else:
+                require(type(v) in (int,float,bool,type(None)))
+
+
+def decide(payload, model=None):
     if type(payload)!=dict or type(payload.get("version"))!=int or payload["version"] not in (1,2):
         raise ValueError("规划协议版本不符。")
     v2 = payload["version"]==2
@@ -40,12 +76,13 @@ def decide(payload, model=None, *, local=False):
                not re.fullmatch("[0-9a-f]{32}",payload["call_id"])):
         raise ValueError("请求标识无效")
     state = envelope(payload["state"])["state"]
+    if v2:
+        check_summary(state)
     endpoint = model or Endpoint.configured("ICT_CHAT")
     messages = [{"role": "system", "content": PROMPT},
                 {"role": "user", "content": meter.encode(state,payload.get("layout","A"))}]
     usage = meter.normalize(None)
-    from contextlib import nullcontext
-    with nullcontext() if local else meter.stage(None,"planner",payload.get("layout","A"),"server",usage):
+    with meter.stage(None,"planner",payload.get("layout","A"),"server",usage):
         raw = endpoint.chat_text(messages).strip()
     if raw.startswith(("~~~", "```")) and raw.endswith(raw[:3]):
         raw = raw.split("\n", 1)[-1][:-3].strip()
@@ -153,6 +190,7 @@ class Runtime:
         object.__setattr__(self,"_negotiated",True)
 
     def measured(self,session,state,revision,layout):
+        check_summary(state)
         key = uuid4().hex
         payload = dict(envelope(state),version=2,revision=revision,call_id=key,layout=layout)
         with meter.attempt(self.model,"planner") as sample:
