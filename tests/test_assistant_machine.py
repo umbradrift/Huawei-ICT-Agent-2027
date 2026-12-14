@@ -25,7 +25,7 @@ class MachineTests(unittest.TestCase):
     def test_tools_and_actual_env(self):
         from src.desk import TOOLS
         from src.assistant.exchange import CARDS
-        self.assertEqual(len(self.c.tools), 105 + len(TOOLS) + len(CARDS))
+        self.assertEqual(len(self.c.tools), 106 + len(TOOLS) + len(CARDS))
         for t in self.c.tools.values():
             self.assertTrue(all(t.manual()[k] for k in ("risk","confirmation","undo","on_error")))
         dev = self.c.execute("developer",{},self.ctx)
