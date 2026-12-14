@@ -1,5 +1,7 @@
 # AgentArts 技术接入
 
+本文保留此前的接入调研与环境记录。本轮未访问真实 API，当前源码交接请先看[智果适配说明](submission/gemini.md)。
+
 运行时接口复核日期 2026-12-13。参赛规则见 [competition.md](competition.md)。
 
 | 接入方式 | 官方路径 | 项目验证条件 |
