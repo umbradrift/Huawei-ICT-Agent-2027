@@ -142,3 +142,36 @@ class AgentArtsTransport(unittest.TestCase):
             response = client.post("/invocations", json=envelope(self.payload))
             self.assertNotIn("private", response.text)
             self.assertEqual(response.json()["error"], "planner_unavailable")
+
+    def test_custom_api_key_header_and_wrapped_response(self):
+        with patch.dict(os.environ, {
+            "AGENTARTS_RUNTIME_ENDPOINT": "https://example.invalid/runtimes/demo/invocations",
+            "AGENTARTS_RUNTIME_API_KEY": "custom-secret-val",
+            "AGENTARTS_RUNTIME_API_KEY_HEADER": "X-API-Key",
+        }):
+            rt = Runtime.configured()
+        self.assertEqual(rt.header, "X-API-Key")
+
+        def receive(request, timeout):
+            self.assertEqual(request.get_header("X-api-key"), "custom-secret-val")
+            self.assertIsNone(request.get_header("Authorization"))
+            inner = decide(json.loads(request.data), self.model)
+            return io.BytesIO(json.dumps({"output": inner}).encode())
+
+        with patch("src.assistant.runtime.build_opener") as opener:
+            opener.return_value.open = receive
+            decision = rt.invoke(self.task.s["id"], self.payload)
+            self.assertEqual(decision, self.expand)
+
+        def receive_stringified(request, timeout):
+            payload = json.loads(request.data)
+            inner = json.dumps({"version": 1, "echo": payload["probe"]})
+            return io.BytesIO(json.dumps({"result": inner}).encode())
+
+        with patch("src.assistant.runtime.build_opener") as opener:
+            opener.return_value.open = receive_stringified
+            self.assertIn("回执匹配", rt.probe())
+
+        for bad_header in ("Bad Header", "X:Inject", "a" * 65, "X\r\nY"):
+            with self.assertRaises(ValueError):
+                Runtime.checked("https://example.invalid/runtimes/demo/invocations", "sample", bad_header)

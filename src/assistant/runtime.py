@@ -100,6 +100,8 @@ def create_app(model=None):
     @app.entrypoint
     def plan(payload, context):
         try:
+            if isinstance(payload, str):
+                payload = json.loads(payload)
             # Authenticated through the same gateway as planning, without a model call.
             if (type(payload) is dict and set(payload) == {"version", "probe"}
                     and type(payload["version"]) is int and payload["version"] == VERSION
@@ -123,6 +125,7 @@ class Runtime:
     base: str
     key: str = field(repr=False)
     model: str = "AgentArts 规划服务（由服务端调用配置的文本模型）"
+    header: str = "Authorization"
 
     @classmethod
     def configured(cls):
@@ -131,25 +134,35 @@ class Runtime:
             return OVERRIDES["AGENTARTS_RUNTIME"]
         url = os.getenv("AGENTARTS_RUNTIME_ENDPOINT", "").strip()
         secret = os.getenv("AGENTARTS_RUNTIME_API_KEY", "").strip()
-        return cls.checked(url,secret)
+        header = os.getenv("AGENTARTS_RUNTIME_API_KEY_HEADER", "Authorization").strip() or "Authorization"
+        return cls.checked(url, secret, header)
 
     @classmethod
-    def checked(cls,url,secret):
+    def checked(cls, url, secret, header="Authorization"):
         url, secret = url.strip(), secret.strip()
+        header = (header or "Authorization").strip()
         parts = urlsplit(url)
         if (parts.scheme != "https" or not parts.hostname or parts.username is not None or
                 parts.fragment or not re.fullmatch(r"/runtimes/[\w.-]+/invocations", parts.path) or
                 parts.query and not re.fullmatch(r"endpoint=[\w.-]+", parts.query)
-                or not re.fullmatch(r"[!-~]+", secret)):
+                or not re.fullmatch(r"[!-~]+", secret)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", header)):
             raise ValueError("请配置 AgentArts 运行时调用地址及 API Key。")
-        return cls(url, secret)
+        return cls(url, secret, header=header)
+
+    def _auth_headers(self, session):
+        headers = {"Content-Type": "application/json", "X-Hw-Agentarts-Session-Id": session}
+        if self.header.lower() == "authorization":
+            headers["Authorization"] = "Bearer " + self.key
+        else:
+            headers[self.header] = self.key
+        return headers
 
     def _request(self, session, payload):
         if not re.fullmatch("[a-f0-9]{32}", session):
             raise ValueError("任务编号无效。")
         data = json.dumps(payload, ensure_ascii=False).encode()
-        request = Request(self.base, data, {"Content-Type": "application/json",
-                          "Authorization": "Bearer " + self.key, "X-Hw-Agentarts-Session-Id": session})
+        request = Request(self.base, data, self._auth_headers(session))
         try:
             with build_opener(_NoRedirect()).open(request, timeout=60) as response:
                 body = response.read(65537)
@@ -167,6 +180,18 @@ class Runtime:
             result = json.loads(body)
         except (ValueError, RecursionError):
             raise ValueError("AgentArts 未返回有效 JSON，请检查调用地址。") from None
+        # Unwrap single-level gateway envelope (e.g. {"output": {...}} or {"result": {...}}) if present.
+        if type(result) is dict and "version" not in result:
+            for key in ("output", "result", "data", "body"):
+                inner = result.get(key)
+                if type(inner) is str:
+                    try:
+                        inner = json.loads(inner)
+                    except (ValueError, RecursionError):
+                        inner = None
+                if type(inner) is dict and "version" in inner:
+                    result = inner
+                    break
         if (type(result) is not dict or type(result.get("version")) is not int
                 or result["version"] != payload["version"]):
             raise ValueError("AgentArts 规划协议不匹配，请核对部署版本。")

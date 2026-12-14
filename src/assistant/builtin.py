@@ -143,9 +143,9 @@ def build():
         catalog.add(Tool(key, group, title, aliases, "panel", "none", "由用户核对专项结果",
                          help="只打开对应入口。实际变更、模型请求和联网按原面板逐项授权。"),
                     lambda host, owner, goal, name=key: host.open_task_panel(owner, name, goal))
-    from . import documents, transfer, machine, exchange
+    from . import documents, transfer, machine, exchange, workflow
     from ..desk import delivery
-    for module in (documents, transfer, machine, delivery, exchange):
+    for module in (documents, transfer, machine, delivery, exchange, workflow):
         module.register(catalog)
     from ..companion.workflows import bundle
     catalog.add(Tool("word_bundle", "work", "检索资料并生成 Word 摘录", "报告 作业截止 记忆草稿",

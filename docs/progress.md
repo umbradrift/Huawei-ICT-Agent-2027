@@ -608,3 +608,11 @@ python -m scripts.check_delivery 执行 125 种已知路由的 375 个问法，5
 ## 2026-12-14 · 智果适配目标复核
 
 补充 docs/submission/gemini.md 的高代码 HTTP 首选方案、低代码备选路径、架构及身份认证差异、参赛材料来源和未核实项。复跑 scripts.check_handoff 与七项离线演练通过。此步仅更新说明，未进行云端部署或真实 API 验收。
+
+## 2026-12-14 · AgentArts 控制台实勘与混合架构适配（agentarts-adaptation 分支）
+
+- 基于提交 `e3c9299e87cce39478e12ab121b4cbc0f5706666` 新建 `agentarts-adaptation` 分支，保留 `main` 不动。通过直连 Edge 只读核验华为云西南-贵阳一 (`cn-southwest-2`) AgentArts、SWR 与 MaaS 控制台：确认高代码运行时限时免费、支持 ARM/x86、HTTP/MCP、8080 端口、`/runtimes/{runtime_name}/invocations` 路由及自定义名称+值的 API Key 认证（DEW 托管）；确认已有队友提交的「东京民宿助手工作流」（`2b6f0551-66e6-4708-99c3-564b3192cd3e`，对话型工作流，关联东京民宿助手知识库）；确认 MaaS 提供 `openPangu-2.1-Pro` 与 `DeepSeek-V4.1-Flash-1017`（均支持前缀缓存命中计费）。
+- 适配 `src/assistant/runtime.py`：支持 `AGENTARTS_RUNTIME_API_KEY_HEADER` 自定义入站鉴权 Header（默认仍为 `Authorization: Bearer` 保持兼容），增加单层网关包装响应解包与服务端字符串 JSON 防御解析。
+- 新增 `src/assistant/workflow.py` 并在 `src/assistant/builtin.py` 注册 `tokyo_homestay`（「东京民宿助手（AgentArts 工作流）」，联网需确认），实现高代码运行时规划器 + 低代码工作流 + Windows 本机安全执行的混合架构，工具目录同步更新至 149 项。
+- 新增 `scripts/build_agentarts_image.sh` 与 `scripts/build_agentarts_image.ps1`（自动关闭 OCI 媒体类型以兼容 SWR 基础版）、更新 `.env.example` 与 `docs/agentarts-adaptation.md`。
+- 离线验收通过：`scripts.check_handoff`（149 项工具、v1/v2 协议与源包隔离检查）、`src.desk.rehearsal`（7/7）、`tests.test_assistant_runtime` 与 `tests.test_agentarts_workflow` 全部通过（未装 `agentarts-sdk` 的单测项按预期跳过）。因本机未安装 Docker 且尚未创建真实云端实例，镜像构建、SWR 推送与线上真实 API 端到端调用标注为待实测。
