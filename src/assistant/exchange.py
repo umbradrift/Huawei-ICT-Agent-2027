@@ -383,6 +383,14 @@ CUES = {key:"(?i:"+"|".join(re.escape(x) for x in [title,*aliases.split()])+")"
         for key,(title,aliases,_,_) in CARDS.items()}
 
 
+# Keep each expression within one clause so a negation or connector remains visible.
+_PAGE = r"(?:网页|页面|报名页|表单页|申请页|离线页)"
+_GAP = r"[^不别禁无，。；,;\n]{0,10}?"
+CUES["page_text"] += rf"|(?:把|将)?{_PAGE}{_GAP}(?:文字|正文|文本)(?:抄|导出|另存|提取|转存|保存)"
+CUES["page_fields"] += rf"|(?:查清|列出|看看|核对)?{_PAGE}{_GAP}哪些(?:格子|字段|项目|信息)(?:需要|必须|要|必)填"
+CUES["page_tables"] += rf"|(?:把|将)?{_PAGE}(?:里|中|上)?的?表(?:格)?(?:保存|导出|另存|转)(?:成|为)?(?:工作簿|[Ee]xcel|电子表格)"
+CUES["manifest"] += (r"|(?:给|为)?(?:副本|文件|结果|清单|附件)(?:生成|计算|做个?|算出?)"
+                     r"(?:校验值|指纹|哈希)|(?:给|为)?(?:副本|文件|结果|清单|附件)(?:计算|算出?)摘要|(?:生成|计算|算出)(?:文件)?(?:校验值|哈希)")
 CUES["webdesk"] = r"公开网页摘录|多标签摘录|摘录公开网页"
 
 
