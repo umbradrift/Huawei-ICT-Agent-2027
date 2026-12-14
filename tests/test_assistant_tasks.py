@@ -185,7 +185,7 @@ class MainTasks(unittest.TestCase):
         ask.assert_not_called()
 
     def test_discovery_budget_and_failed_endpoint(self):
-        picker = Mock(return_value={"action":"search","query":"x","group":"","page":0})
+        picker = Mock(side_effect=[{"action":"search","query":str(i),"group":"","page":0} for i in range(10)])
         self.s.think(picker)
         self.assertEqual(picker.call_count, 10)
         self.s.resume()

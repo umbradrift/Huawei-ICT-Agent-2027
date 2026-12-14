@@ -146,6 +146,8 @@ class TaskCenter:
         self.items.bind("<Double-1>", lambda _: self.run(self.append))
         self.help = tk.StringVar()
         ttk.Label(sidebar, textvariable=self.help, wraplength=250).pack(anchor="w", pady=5)
+        self.prefer_local = tk.BooleanVar(value=os.getenv("ICT_PLANNER","direct")=="direct")
+        ttk.Checkbutton(sidebar,text="普通任务优先本机规划",variable=self.prefer_local).pack(anchor="w")
         self.button(sidebar, "加入计划", self.append)
         self.button(sidebar, "剪贴板历史", self.clipboard)
         self.report = ScrolledText(body, width=64, height=20, state="disabled", wrap="word", padx=12, pady=8)
@@ -578,10 +580,15 @@ class TaskCenter:
     def think(self):
         session = self.require()
         session.require("ready")
-        from ..desk.flows import route
-        mode = route(session)
+        from ..desk.flows import route,first_manuals
+        mode = route(session,prefer_local=self.prefer_local.get())
         if mode=="offline":
+            from ..desk.objectives import local_evidence
             self.continuous.set(False)
+            if session.s.get("retry_tail"):
+                return self.retry()
+            if local_evidence(session.s):
+                return self.assess()
             return self.local_plan()
         if mode not in ("direct", "agentarts"):
             raise ValueError("ICT_PLANNER 应为 direct 或 agentarts。")
@@ -589,10 +596,16 @@ class TaskCenter:
         refs = linked(self.services.memory_path, session.s["hints"])
         def payload(data):
             return {**data, "hints": refs}
+        initial = payload(session.payload())
+        manuals = first_manuals(session)
+        if manuals:
+            initial["manuals"] = [session.catalog.tools[k].manual() for k in manuals]
         notice = (f"接收端  {endpoint.base} · {endpoint.model}\n仅授权这一轮规划，最多 10 次请求。"
                   "后续检索只追加工具说明、查询范围及校验提示。核对任务原文、记忆与结果摘要。\n\n"
-                  + json.dumps(payload(session.payload()), ensure_ascii=False, indent=2))
+                  + json.dumps(initial, ensure_ascii=False, indent=2))
         if confirm(self.window, "确认规划请求", notice):
+            if manuals:
+                session.change("preview_manuals",expanded=manuals)
             def ask(data):
                 current = linked(self.services.memory_path, session.s["hints"])
                 if current != refs:

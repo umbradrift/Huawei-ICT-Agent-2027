@@ -13,29 +13,47 @@ ROUTES = {"default":"继承工作台","auto":"本机优先，复杂任务沿用�
           "offline":"仅本机规则规划","direct":"对话模型","agentarts":"智果运行时"}
 
 
-def route(session,team=False):
+def route(session,team=False,*,prefer_local=False):
     from .intent import intent
     text,denied,_,_,_ = intent(session.s)
     if "network" in denied or re.search("仅本机|只在本机|离线规划|离线处理",text):
         return "offline"
     mode = session.s.get("route","default")
-    if mode=="auto" and not team and not session.s["hints"] and not session.s["results"]:
-        from .objectives import parse
+    automatic = mode=="auto" or (mode=="default" and prefer_local)
+    if automatic and not team and not session.s["hints"]:
+        from .objectives import parse,local_evidence
         goals = parse(session.s)
         if goals and goals.questions:
-            return "offline"  # ask locally before considering any provider
-        suggestions = propose(session)
-        if goals and goals.review:
-            suggestions = []
-        if not goals and len(suggestions) == 1 and re.search(r"然后|接着|并且|再帮|[，,；;].{2,}", text):
-            suggestions = []
-        if suggestions and all("按语义匹配" not in r["why"] for r in suggestions):
             return "offline"
+        if session.s.get("retry_tail") or local_evidence(session.s):
+            return "offline"
+        if not session.s["results"] and not (goals and goals.review):
+            suggestions = propose(session)
+            if not goals and len(suggestions)==1 and re.search(r"然后|接着|并且|再帮|[，,；;].{2,}",text):
+                suggestions = []
+            if suggestions and all("按语义匹配" not in r["why"] for r in suggestions):
+                return "offline"
     if mode in ("auto","default"):
         mode = os.getenv("ICT_PLANNER","direct").strip()
     if mode not in ("direct","agentarts","offline"):
         raise ValueError("未知规划服务，请重新选择。")
     return mode
+
+
+def first_manuals(session):
+    """Preview at most two explicitly requested, visible manuals before remote planning."""
+    from ..assistant.exchange import CUES
+    from .intent import blocked
+    from ..assistant.tasks import step
+    s = session.s
+    if s["expanded"] or s["results"] or s["notes"] or s["turns"] or s["hints"] or s["error"]:
+        return []
+    selected = []
+    for card in session.cards()["cards"]:
+        key = card["id"]
+        if key in CUES and re.search(CUES[key],s["goal"]) and not blocked(s,step(key)):
+            selected.append(key)
+    return selected if len(selected)<=2 else []
 
 
 def edit(items,order):

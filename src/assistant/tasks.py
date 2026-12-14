@@ -278,6 +278,7 @@ class Session:
         self.require("ready")
         from . import budget
         deadline = monotonic()+self.s.get("seconds",180)
+        visited = set()
         for _ in range(10):
             if self.s.get("decisions",0)>=self.s.get("calls",40) or monotonic()>=deadline:
                 self.change("budget",state="paused",error="任务请求或本轮时间达到上限，请核对预算。")
@@ -285,6 +286,14 @@ class Session:
             if cancel():
                 self.pause()
                 return
+            # Other planner-visible fields are immutable within this authorized round.
+            s = self.s
+            frame = (s["query"],s["group"],s["page"],frozenset(s["expanded"]),s["error"])
+            if frame in visited:
+                self.change("stalled",state="paused",
+                            error="本轮规划重复检索相同内容，已停止请求。请补充目标或手动选择工具。")
+                return
+            visited.add(frame)
             try:
                 budget.check(self.s,1)
             except ValueError as exc:
