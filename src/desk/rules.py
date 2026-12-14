@@ -23,7 +23,7 @@ def observe(kind,target):
                 if len(rows)>=3000:
                     raise ValueError("请缩小到 3000 项以内的目录。")
                 stat = entry.stat(follow_symlinks=False)
-                rows.append((entry.name,stat.st_size,stat.st_mtime_ns))
+                rows.append((entry.name,stat.st_size,stat.st_mtime_ns,stat.st_dev,stat.st_ino))
         return sha256(repr(sorted(rows)).encode()).hexdigest()
     if kind in ("start","exit"):
         return str(int(any((p.info.get("name") or "").casefold()==target.casefold()
@@ -109,6 +109,14 @@ class Rules:
                 updated = db.execute("UPDATE rules SET enabled=?,last=?,due=?,rev=rev+1 WHERE id=? AND rev=? AND enabled=1",
                                      (enabled,last,due,r["id"],r["rev"]))
                 if updated.rowcount and fire:
+                    if kind=="folder":
+                        # Keep the snooze deadline and replace pending folder notifications atomically.
+                        existing = db.execute("SELECT id FROM alerts WHERE rule=? AND seen=0 ORDER BY id DESC LIMIT 1",
+                                              (r["id"],)).fetchone()
+                        if existing:
+                            db.execute("UPDATE alerts SET stamp=max(stamp,?),label=?,action=? WHERE id=?",
+                                       (now,label,action,existing[0]))
+                            continue
                     db.execute("INSERT INTO alerts(rule,stamp,label,action) VALUES(?,?,?,?)",(r["id"],now,label,action))
                     db.execute("DELETE FROM alerts WHERE seen=1 AND id NOT IN (SELECT id FROM alerts ORDER BY id DESC LIMIT 500)")
 

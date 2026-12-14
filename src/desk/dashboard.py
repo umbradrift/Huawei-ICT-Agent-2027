@@ -160,7 +160,8 @@ class Dashboard:
 
     def manual(self):
         t = self.selected()
-        messagebox.showinfo(t.title,"\n".join(str(x) for x in t.manual().values()),parent=self.root)
+        from .capabilities import describe
+        messagebox.showinfo(t.title,describe(t)+"\n"+"\n".join(str(x) for x in t.manual().values()),parent=self.root)
 
     def launch(self):
         t = self.selected()

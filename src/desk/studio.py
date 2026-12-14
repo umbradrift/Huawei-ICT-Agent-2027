@@ -27,7 +27,7 @@ class Studio(Desk):
             [("从任务学习",self.learn),("保存修订",self.save),("套用修订",self.reuse),
              ("移除修订",lambda:self.delete("flow","local")),("创建待审任务",self.start)],
             [("发现重复流程",self.discover),("追加修订",self.combine),("版本对比",self.compare),
-             ("模拟回放",self.simulate)],
+             ("模拟回放",self.simulate),("退回上一版",self.rollback)],
             [("简明 / 专业",self.toggle),("示范操作",lambda:self.view("demonstrate")),
              ("学习软件",lambda:self.view("learn_app")),("评测",self.evaluate),
              ("离线演练",self.rehearse),("使用统计",self.stats)]])
@@ -222,6 +222,23 @@ class Studio(Desk):
         if name and confirm(self.w,"保存在本机，复用时重新核对",str(items)+"\n"+str(self.rule)):
             self.parent_id = self.db.add("flow","local",name,self.draft(),confirmed=True)
 
+    def rollback(self):
+        if not self.parent_id:
+            raise ValueError("请先套用一个有源修订的流程。")
+        current = self.db.get("flow","local",self.parent_id)
+        parent = current.get("parent")
+        if not parent or parent==self.parent_id:
+            raise ValueError("没有可用的上一版。")
+        prior = self.db.get("flow","local",parent)
+        draft = patterns.portable(self.catalog,prior)
+        preview = patterns.compare(self.catalog,self.draft(),draft)
+        report = patterns.dry_run(self.catalog,draft,self.goal)
+        if confirm(self.w,"载入上版到草稿，放弃未保存的改动。保留已存版本，规划服务重置为默认。",
+                   preview+"\n"+report):
+            self.parent_id = parent
+            self.items,self.rule,self.route = draft["items"],draft["rule"],draft["route"]
+            self.render()
+
     def reuse(self):
         rows = self.db.rows("flow","local")
         rows.sort(key=lambda r:r[2] not in self.goal)
@@ -230,7 +247,8 @@ class Studio(Desk):
             data = self.db.get("flow","local",rows[n][0])
             flows.verify(self.catalog,data["items"],self.goal or "自定义流程")
             self.parent_id = rows[n][0]
-            self.items,self.rule,self.route = data["items"],data["rule"],data["route"]
+            draft = patterns.portable(self.catalog,data)
+            self.items,self.rule,self.route = draft["items"],draft["rule"],draft["route"]
             self.render()
             if data.get("parent"):
                 self.show(f"已载入 #{self.parent_id}，源修订 #{data['parent']}。可编辑后另存或模拟回放。")

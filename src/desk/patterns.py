@@ -80,6 +80,17 @@ def compare(catalog,old,new):
                                   tofile="当前草稿",lineterm="")) or "两个版本结构相同。"
 
 
+def portable(catalog,data):
+    """Rebind templates without a previous endpoint, credentials or free-form text."""
+    items = flows.generic(catalog,data["items"])
+    flows.verify(catalog,items,"复用流程")
+    rule = data["rule"]
+    if rule and (set(rule)!={"when","tool"} or rule["when"] not in ("empty","error") or
+                 rule["tool"] not in catalog.tools or catalog.tools[rule["tool"]].mode not in ("read","panel")):
+        raise ValueError("分支已不兼容")
+    return dict(items=items,rule=deepcopy(rule),route="default")
+
+
 def dry_run(catalog,data,goal):
     """Exercise the actual ledger with synthetic receipts, no execution or workflow grants."""
     from ..assistant.catalog import Output

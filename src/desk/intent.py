@@ -70,6 +70,10 @@ def blocked(state,item):
     text,denied,scope,_,_ = intent(state)
     key = item["tool"]
     action = item["args"].get("action")
+    from .capabilities import effect
+    if any(r.get("status")=="denied" and r.get("step") and effect(r["step"])==effect(item)
+           for r in state.get("results",())):
+        return True
     if key=="dated_find" and scope and "find" in scope and key not in denied:
         return False
     if key in denied or scope is not None and key not in scope:
@@ -195,11 +199,15 @@ def evidence_issue(row):
         return "未找到目标"
     if row["receipt"].get("files"):
         try:
-            verified_files(row["receipt"])
-        except (ValueError, OSError, KeyError, TypeError):
+            if row["tool"]=="cross_check":
+                from .reconcile import verify_receipt
+                verify_receipt(row["receipt"])
+            else:
+                verified_files(row["receipt"])
+        except (ValueError, OSError, KeyError, TypeError, IndexError, ImportError):
             return "输出已变更或无法核验"
     elif ((row["tool"] in OUTPUT_TYPE and row["tool"]!="webdesk") or
-          row["tool"] in {"backup", "restore", "compact_pdf", "fit_copy", "report_pdf", "checked_zip", "named_copy"}):
+          row["tool"] in {"cross_check", "backup", "restore", "compact_pdf", "fit_copy", "report_pdf", "checked_zip", "named_copy"}):
         return "缺少可校验的文件清单"
     return ""
 

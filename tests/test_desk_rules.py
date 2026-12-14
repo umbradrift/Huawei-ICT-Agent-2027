@@ -38,6 +38,20 @@ class Schedule(unittest.TestCase):
         self.rules.change(self.rules.rows()[0],True)
         self.assertEqual(self.rules.alerts(),[])
 
+    def test_folder_coalescing(self):
+        folder = self.root/"inbox"
+        folder.mkdir()
+        self.rules.add("folder",str(folder),"补件",ACTIONS[0],1,confirmed=True)
+        for i in range(3):
+            (folder/str(i)).touch()
+            self.rules.tick(100+i)
+        alert, = self.rules.alerts(105)
+        self.rules.snooze(alert,1,now=105)
+        (folder/"another").touch()
+        self.rules.tick(110)
+        self.assertFalse(self.rules.alerts(111))
+        self.assertEqual(len(self.rules.alerts(165)),1)
+
     def test_edges(self):
         with patch("src.desk.rules.observe",side_effect=["0","1","1","0","1"]):
             self.rules.add("start","a.exe","已启动",ACTIONS[0],1,confirmed=True)

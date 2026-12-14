@@ -32,6 +32,8 @@ class CrossCheck(TestCase):
         self.assertEqual(r["status"],"ok",self.s.private)
         self.assertEqual(r["metrics"]["rows"],3)
         self.assertEqual(len(r["receipt"]["files"]),4)
+        from src.desk.intent import evidence_issue
+        self.assertEqual(evidence_issue(r),"")
         data = sources(self.ctx)
         self.ctx.inputs = self.ctx.inputs[::-1]
         self.assertEqual(data,sources(self.ctx))

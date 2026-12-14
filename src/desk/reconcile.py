@@ -106,6 +106,24 @@ def prepare(ctx,docs):
     return files,rows
 
 
+def verify_receipt(receipt):
+    paths = verified_files(receipt)
+    expected = {"明细.xlsx","分组.xlsx","简报.txt","来源清单.json"}
+    if {p.name for p in paths}!=expected or len(paths)!=4:
+        raise ValueError("多源核对文件不完整")
+    files = {p.name:read_checked(p.parent,p,_checked_path(p.parent,p),32*MIB) for p in paths}
+    metadata = json.loads(files.pop("来源清单.json"))
+    if metadata["outputs"]!={k:digest(v) for k,v in files.items()}:
+        raise ValueError("清单与文件不符")
+    data = table("明细.xlsx",files["明细.xlsx"])
+    if data[0][-1]!="来源编号":
+        raise ValueError("缺少来源列")
+    raw = {r[:-1]:set(r[-1].split("、")) for r in data[1:]}
+    if any(not ids<={"网页1","数据1","数据2"} for ids in raw.values()):
+        raise ValueError("行来源未知")
+    verify(files["明细.xlsx"],files["分组.xlsx"],raw)
+
+
 def run(ctx):
     docs = sources(ctx)
     files,rows = prepare(ctx,docs)

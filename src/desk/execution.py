@@ -30,7 +30,8 @@ def failure(exc):
 
 
 def prerequisites(items):
-    checks = {"compact_pdf":("reportlab","pypdf"),"report_pdf":("reportlab","pypdf"),"fit_copy":("PIL","pypdf")}
+    from .capabilities import DEPENDS
+    checks = {**DEPENDS,"fit_copy":("PIL","pypdf")}
     return sorted({name for p in items for name in checks.get(p["tool"],()) if find_spec(name) is None})
 
 

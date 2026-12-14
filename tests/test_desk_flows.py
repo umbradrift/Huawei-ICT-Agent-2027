@@ -18,6 +18,18 @@ class Flows(unittest.TestCase):
         self.db = Journal(self.root/"task.db")
         self.session = Session.create(self.db,self.catalog,"先查找报告再备份")
 
+    def test_skill_rebind(self):
+        from src.desk.patterns import portable
+        from src.assistant.builtin import build
+        from src.assistant.tasks import step
+        data = dict(items=[step("find",{"keyword":"上次项目"},why="旧路径")],
+                    route="agentarts",rule={},parent=4)
+        copy = portable(build(),data)
+        self.assertNotIn("上次项目",str(copy))
+        self.assertNotIn("旧路径",str(copy))
+        self.assertEqual(copy["route"],"default")
+        self.assertNotIn("parent",copy)
+
     def test_references(self):
         steps = [step("find",{"keyword":"private"}),step("hardware"),step("backup",source=1)]
         with self.assertRaises(ValueError):

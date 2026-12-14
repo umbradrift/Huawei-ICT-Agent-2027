@@ -67,11 +67,20 @@ def collaborate(session,requests,invoke,provider,stop,*,approved=False):
     if stop() or monotonic()-start>=limit:
         session.change("team_stop",state="paused",planner_trace=trace,error="协作已停止或超时，未采用建议。")
         return
+    from .capabilities import effect
+    groups = {}
+    for items,_ in responses:
+        for item in items:
+            if session.catalog.tools[item["tool"]].mode!="read":
+                groups.setdefault(effect(item),set()).add(session.signature(item))
+    conflicts = {name for name,choices in groups.items() if len(choices)>1}
     merged = []
     seen = {session.signature(r["step"]) for r in session.s["results"]}
     for items,_ in responses:
         for item in items:
             sig = session.signature(item)
+            if effect(item) in conflicts:
+                continue
             if sig not in seen and len(merged)+len(session.s["results"])<40:
                 seen.add(sig)
                 merged.append(item)
@@ -79,5 +88,7 @@ def collaborate(session,requests,invoke,provider,stop,*,approved=False):
     report = "以下领域未给出有效步骤，请核对范围 · "+"、".join(missing) if missing else ""
     if not merged:
         report = "没有可采用的新步骤，请手动调整或重新选择领域。"
+    if conflicts:
+        report += " 存在不同的写入或交接方案，均未采用，请手动核对 "+"、".join(sorted(conflicts))
     session.change("team_merge",state="review" if merged else "ready",queue=merged,error=report,
                    planner_trace=trace)
