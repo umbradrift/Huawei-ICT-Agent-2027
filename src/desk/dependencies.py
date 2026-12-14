@@ -98,7 +98,12 @@ def defer_blocked(session,items):
     s = session.s
     start = len(s["results"])+1
     if (not items or ordered(s) or s.get("retry_rebased") or s.get("retry_ordered")
-            or not s["results"] or s["results"][-1]["status"] not in ("missing","failed")):
+            or not s["results"]):
+        return []
+    last = s["results"][-1]
+    empty = (last["status"]=="ok" and last["tool"] in ("find","dated_find","locate_game")
+             and not session.file_count(last))
+    if not empty and last["status"] not in ("missing","failed"):
         return []
     if any(session.catalog.tools[item["tool"]].mode not in ("read","create") for item in items):
         return []

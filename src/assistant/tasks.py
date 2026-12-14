@@ -502,10 +502,13 @@ class Session:
             row["elapsed_ms"] = elapsed
         remaining = s["queue"][1:] if output.status in COMPLETE else []
         message = ""
+        empty_search = False
         if (any(q["source"] == n for q in remaining) and
                 not (output.receipt.get("files") or output.candidates)):
             remaining = []
-            message = "本次没有可交接的文件，剩余计划已清空。"
+            empty_search = item["tool"] in ("find","dated_find","locate_game") and not s.get("branch")
+            message = "本次没有可交接的文件，" + ("可用「重试」重新安排查找和后续步骤。" if empty_search
+                                              else "剩余计划已清空。")
         denied = s["denied"] + ([item["tool"]] if output.status == "denied" else [])
         alternate = None
         if s.get("branch") and not pause:
@@ -515,7 +518,7 @@ class Session:
                 remaining = [alternate]
                 message = "命中流程条件，原后续步骤停止，替代步骤等待确认。"
         state = "paused" if pause or output.status == "stopped" else "review" if remaining else "ready"
-        retry = s["queue"] if output.status in ("failed","missing","stopped") and not remaining else []
+        retry = s["queue"] if (empty_search or output.status in ("failed","missing","stopped")) and not remaining else []
         self.change("result", state=state, results=s["results"]+[row], queue=remaining, denied=denied,
                     retry_tail=retry if len(retry)>1 else [],retry_ordered=bool(s.get("branch")),
                     error=message, token="", pending="", staged=None, branch=s.get("branch",{}) if remaining and not alternate else {})

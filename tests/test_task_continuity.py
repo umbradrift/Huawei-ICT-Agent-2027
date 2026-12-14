@@ -55,6 +55,20 @@ class Continuity(unittest.TestCase):
     def search(self):
         self.task.perform(Context(self.root, root=self.root))
 
+    def test_empty_search_retains_independent_work(self):
+        from src.desk.execution import retry_tail
+        from src.desk.dependencies import defer_blocked
+        self.task = Session.create(self.db,build(),"查找报告和独立核对网页")
+        self.task.plan([step("find",{"keyword":"尚不存在"}),step("manifest",source=1),step("page_text")])
+        self.search()
+        t = self.reopen()
+        self.assertFalse(t.s["queue"])
+        self.assertEqual(t.s["results"][0]["status"],"ok")
+        self.assertIn("重试",t.s["error"])
+        draft = defer_blocked(t,retry_tail(t))
+        self.assertEqual([(p["tool"],p["source"]) for p in draft],
+                         [("page_text",0),("find",0),("manifest",3)])
+
     def test_defer_branch_across_restart(self):
         from src.desk.execution import retry_tail
         from src.desk.dependencies import defer_blocked
