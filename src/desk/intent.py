@@ -241,7 +241,7 @@ def finish_issue(state, refs):
     return ""
 
 
-def summary(session):
+def summary(session, *, issues=None):
     s = session.s
     text,denied,scope,first,order = intent(s)
     lines = ["限制 · "+("、".join(sorted(denied)) or "无明确禁用工具")]
@@ -257,6 +257,8 @@ def summary(session):
         reason = row["status"]
         if reason in OK:
             if issue := evidence_issue(row):
+                if issues is not None:
+                    issues[row["id"]] = issue
                 reason = issue + "，请复核"
             else:
                 valid.add(row["tool"])

@@ -116,3 +116,11 @@ class Adaptive(TestCase):
         self.assertEqual([r["replaces"] for r in t.s["results"][-2:]],[1,3])
         self.assertEqual(path.read_text(),"changed")
         self.assertFalse(t.s["repair_links"])
+
+    def test_replacement_keeps_unrelated_downstream(self):
+        from src.desk.objectives import Goals,match
+        nodes = [step("page_text"),step("page_links"),step("manifest",source=1),
+                 step("manifest",source=2),step("doc_stats",source=3)]
+        rows = [dict(id=i,step=p,status="ok",tool=p["tool"],receipt={"files":{"a":"b"}})
+                for i,p in enumerate(nodes+[nodes[0]],1)]
+        self.assertEqual(match(Goals(nodes=nodes),rows),{1:6,2:2,4:4})

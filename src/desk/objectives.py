@@ -132,6 +132,16 @@ def parse(state):
 def match(goals, rows):
     """Match in dependency order, including actual source IDs, not just tool names."""
     found = {}
+
+    def invalidate(*roots):
+        # Node numbers are topological, but an adjacent node can be unrelated.
+        affected = set(roots)
+        for child,node in enumerate(goals.nodes,1):
+            if node["source"] in affected:
+                affected.add(child)
+        for child in affected:
+            found.pop(child,None)
+
     for row in rows:
         if row["status"] not in COMPLETE:
             continue
@@ -141,7 +151,7 @@ def match(goals, rows):
                 if (pdf["tool"] == "report_pdf" and fit["tool"] == "fit_copy"
                         and current["args"] == fit["args"]
                         and current["source"] == found.get(pdf["source"], 0 if not pdf["source"] else -1)):
-                    found = {k:v for k,v in found.items() if k < idx}
+                    invalidate(idx,idx+1)
                     found[idx] = found[idx+1] = row["id"]
                     break
             continue
@@ -157,10 +167,8 @@ def match(goals, rows):
                 continue
             if row["tool"] == "checkpoint" and 1 not in found:
                 continue
+            invalidate(idx)
             found[idx] = row["id"]
-            for child, node in enumerate(goals.nodes, 1):
-                if node["source"] and node["source"] >= idx:
-                    found.pop(child, None)
             break
     return found
 
