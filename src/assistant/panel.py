@@ -692,6 +692,9 @@ class TaskCenter:
             rows = [r for r in self.active.s["results"] if r["status"]=="ok" and r["receipt"].get("files")]
             if not batch and len(rows)>=2 and tool.key in set(CARDS) | {"checked_zip"}:
                 recommended = self.active.s.get("repair_links",{}).get(str(len(self.active.s["results"])+1),[])
+                if not recommended:
+                    from ..desk.objectives import join_suggestion
+                    recommended = join_suggestion(self.active.s,item)
                 raw = simpledialog.askstring("多路输入","按顺序填写结果编号，用空格分隔。留空手选文件。\n"+
                     "\n".join(f"#{r['id']} {r['tool']} · {len(r['receipt']['files'])} 份" for r in rows),initialvalue=" ".join(map(str,recommended)),parent=self.window)
                 if raw is None:

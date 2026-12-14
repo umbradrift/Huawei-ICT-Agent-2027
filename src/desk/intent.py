@@ -14,7 +14,7 @@ NAMES = {
     "named_copy":r"按学号命名|改名|重命名", "versions_diff":r"对比正文|比较版本",
     "restore":r"还原|恢复备份", "translate":r"翻译", "word":r"排版",
 }
-NEG = re.compile(r"(?:不需要|不要|不用|禁止|无需|不许|别|不再|不允许|跳过|取消|不做|不进行|不)(?:帮我|自动|再|做|去|进行|先|要|给我|任何|\s){0,4}$")
+NEG = re.compile(r"(?:不需要|不要|不用|禁止|无需|不许|(?<!分)别|不再|不允许|跳过|取消|不做|不进行|不)(?:分别|帮我|自动|再|做|去|进行|先|要|给我|任何|\s){0,4}$")
 OK = {"ok","confirmed"}
 
 
@@ -175,9 +175,16 @@ def without(session,index):
     count = len(s["results"])
     if not 0<=index<len(s["queue"]):
         raise ValueError("编号无效。")
+    from .objectives import parse
+    goals = parse(s)
+    drop_join = goals and goals.joins and s["queue"][index]["tool"] in {
+        p["tool"] for p in goals.nodes[:-1]}
     remaining,remap = [],{}
     for i,item in enumerate(deepcopy(s["queue"]),1):
         source = item["source"]
+        if (drop_join and item["tool"]=="manifest" or any(
+                n>count and n not in remap for n in s.get("repair_links",{}).get(str(i+count),[]))):
+            continue
         if i==index+1 or source>count and source not in remap:
             continue
         item["source"] = remap.get(source,source)

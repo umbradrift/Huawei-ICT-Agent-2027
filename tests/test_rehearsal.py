@@ -15,7 +15,7 @@ class Rehearsal(unittest.TestCase):
                 patch("src.assistant.runtime.Endpoint.configured") as model:
             report = rehearsal.run()
             self.assertFalse(report["stopped"])
-            self.assertEqual(report["passed"], 6, rehearsal.render(report))
+            self.assertEqual(report["passed"], 7, rehearsal.render(report))
             self.assertEqual(list(Path(root).iterdir()), [])
             self.assertNotIn(root, json.dumps(report))
             self.assertNotIn("演练专用", json.dumps(report, ensure_ascii=False))
@@ -40,4 +40,4 @@ class Rehearsal(unittest.TestCase):
             work, show = ui.run.call_args.args
             ui.stop.is_set.return_value = False
             show(work())
-            self.assertIn("6/6", ui.show.call_args.args[0])
+            self.assertIn("7/7", ui.show.call_args.args[0])

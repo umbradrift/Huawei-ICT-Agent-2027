@@ -374,9 +374,10 @@ class Session:
         tool = self.validate(item)
         if tool.mode == "panel":
             raise ValueError("请使用专项交接。")
-        expected = self.s.get("repair_links",{}).get(str(len(self.s["results"])+1))
+        from ..desk.objectives import join_suggestion
+        expected = self.s.get("repair_links",{}).get(str(len(self.s["results"])+1)) or join_suggestion(self.s,item)
         if expected and tuple(expected)!=ctx.sources:
-            raise ValueError("重建输入与计划不符，请重新规划。")
+            raise ValueError("汇合输入与计划不符，请核对编号和顺序。")
         ctx.check()
         with _guard:
             if ctx.sources:

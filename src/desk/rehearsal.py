@@ -128,6 +128,61 @@ def scripted_plan(t, sample):
     return "四次脚本决策完成检索、展开、规划和总结，规划摘要未携带样本路径"
 
 
+JOIN_GOAL = "分别提取网页正文和提取网页表格，然后汇合全部结果生成校验清单"
+
+
+def joined_repair(t, sample):
+    from hashlib import sha256
+    from ..assistant.exchange import table
+    from .dependencies import repair_graph
+    from .flows import route
+    from .intent import finish_issue
+    from .objectives import join_suggestion,local_evidence
+
+    root = sample.parent
+    page = root/"资料.html"
+    original = "<p>演练</p><table><tr><th>组</th></tr><tr><td>甲</td></tr></table>".encode()
+    page.write_bytes(original)
+    t.change("mode",route="auto")
+    require(route(t)=="offline","未采用本机规划")
+    draft = propose(t)
+    require([p["tool"] for p in draft]==["page_text","page_tables","manifest"],"多路规划不完整")
+    t.plan(draft)
+    for _ in range(2):
+        t.perform(Context(root,inputs=(page,),destination=root))
+        t = reopen(t)
+    def merge(task,parents):
+        ids = join_suggestion(task.s,task.s["queue"][0])
+        require(ids==parents,"来源编号有误")
+        task.perform(Context(root,sources=tuple(ids),destination=root))
+        rows = task.s["results"]
+        files = [verified_files(rows[n-1]["receipt"])[0] for n in ids]
+        require("演练" in files[0].read_text(encoding="utf8"),"正文异常")
+        require(table(files[1].name,files[1].read_bytes())[-1]==("甲",),"表格异常")
+        listing, = verified_files(rows[-1]["receipt"])
+        lines = listing.read_text(encoding="utf8").splitlines()
+        require(lines==[f"{sha256(p.read_bytes()).hexdigest()}  {p.stat().st_size}  {p.name}" for p in files],
+                "清单与副本不符")
+        return files
+    text,sheet = merge(t,[1,2])
+    digest = sha256(sheet.read_bytes()).digest()
+    text.write_bytes(b"changed")
+    require(finish_issue(t.s,[1,2,3]),"改动旧副本后仍能通过核验")
+    draft,links,origins = repair_graph(t,[1])
+    require([p["tool"] for p in draft]==["page_text","manifest"],"重建波及独立表格")
+    t.change("repair",queue=draft,repair_links=links,repair_origins=origins,state="review")
+    t.perform(Context(root,inputs=(page,),destination=root))
+    t = reopen(t)
+    merge(t,[4,2])
+    refs = local_evidence(t.s)
+    require(refs==[2,4,5] and not finish_issue(t.s,refs),"重建结果未通过核验")
+    t.decide(dict(action="finish",answer="本机演练完成",evidence=refs))
+    require(reopen(t).s["state"]=="done" and not t.s.get("decisions"),"未在本机完成验收")
+    require(text.read_bytes()==b"changed" and page.read_bytes()==original
+            and sha256(sheet.read_bytes()).digest()==digest,"原件或独立结果发生变化")
+    return "两路输出汇合，旧副本被改动时拦截结案，重开后仅重建正文和清单，未请求模型"
+
+
 SAMPLE = "离线演练\n实验数据 42\n".encode()
 CASES = (
     ("roundtrip", "查找、重开、备份与还原", backup_roundtrip),
@@ -136,6 +191,7 @@ CASES = (
     ("denied", "用户拒绝", rejection),
     ("interrupted", "执行中断与并发", interruption),
     ("protocol", "模拟规划协议", scripted_plan),
+    ("join", "多路交付与局部重建", joined_repair),
 )
 
 
@@ -151,6 +207,8 @@ def run(cancel=lambda: False):
                 sample = root / "演练专用-实验报告.txt"
                 sample.write_bytes(SAMPLE)
                 goal = "查找实验报告" if key == "protocol" else "先查找实验报告再备份"
+                if key=="join":
+                    goal = JOIN_GOAL
                 task = Session.create(Journal(root/"tasks.db"), build(), goal)
                 detail = check(task, sample)
                 require(sample.read_bytes() == SAMPLE, "原始样本已改变")

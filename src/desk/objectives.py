@@ -22,6 +22,7 @@ class Goals:
     limits: list = field(default_factory=list)
     questions: list = field(default_factory=list)
     review: list = field(default_factory=list)
+    joins: dict = field(default_factory=dict)
 
     def add(self, key, why, args=None, linked=False):
         self.nodes.append(step(key, args, len(self.nodes) if linked else 0, why))
@@ -51,6 +52,16 @@ def parse(state):
     pack = re.search(r"提交清单|材料(?:清单|是否齐全|齐全|检查)|必交材料", text) and re.search(r"打包|压缩|ZIP",text,re.I)
     if not (pdf or compare or project or pack or name):
         chain = requests(state,text)
+        if (3<=len(chain)<=13 and chain[-1]["tool"]=="manifest"
+                and re.search(r"(?:汇合|汇集|汇总以上|合在一起|一并为)(?:以上|这些|全部|所有|两份|各份)?(?:结果|副本|输出|成果)",text)
+                and all(p["tool"] in OUTPUT_TYPE and p["tool"]!="webdesk" and not p["source"]
+                        for p in chain[:-1])):
+            parents = list(range(1,len(chain)))
+            chain[-1].update(source=0,why="汇合前面各项的输出，核对来源编号后生成校验清单")
+            g = Goals(nodes=chain,joins={len(chain):parents})
+            if re.search("备份|打包|翻译|上传|提交到|发送|发给|打印|删除|同步|移动文件|水印",text):
+                g.review.append("还有其他要求，请逐项核对原文")
+            return g
         if len(chain)>=2 and all(item["source"] for item in chain[1:]):
             g = Goals(nodes=chain)
             if re.search("备份|打包|翻译|上传|提交到|发给|打印|删除|同步|移动文件",text):
@@ -137,7 +148,7 @@ def match(goals, rows):
         # Node numbers are topological, but an adjacent node can be unrelated.
         affected = set(roots)
         for child,node in enumerate(goals.nodes,1):
-            if node["source"] in affected:
+            if node["source"] in affected or affected.intersection(goals.joins.get(child,())):
                 affected.add(child)
         for child in affected:
             found.pop(child,None)
@@ -158,6 +169,8 @@ def match(goals, rows):
         for idx, target in enumerate(goals.nodes, 1):
             if (current["tool"] != target["tool"] or current["args"] != target["args"]
                     or current["source"] != found.get(target["source"], 0 if not target["source"] else -1)):
+                continue
+            if idx in goals.joins and row.get("sources")!=[found.get(p) for p in goals.joins[idx]]:
                 continue
             if (row["tool"] in COPY_TOOLS or row["tool"] in OUTPUT_TYPE) and not row["receipt"].get("files"):
                 continue
@@ -217,11 +230,27 @@ def describe(s):
     lines = ["目标核对 · " + str(len(found)) + "/" + str(len(g.nodes))]
     for i, node in enumerate(g.nodes,1):
         depends = f" ← 目标 {node['source']}" if node["source"] else ""
+        if i in g.joins:
+            depends = " ← 汇合目标 "+"、".join(map(str,g.joins[i]))
         label = f"已记录 #{found[i]}" if i in found else "待核对"
         lines.append(f"{i}. {label}{depends} · {node['why']}")
     lines.extend("限制 · "+v for v in g.limits)
     lines.extend("请确认 · "+v for v in g.questions + g.review)
     return "\n".join(lines)
+
+
+def join_suggestion(s,item):
+    """Bind to actual result IDs, including partial plans and replacement branches."""
+    if item["tool"]!="manifest":
+        return []
+    goals = parse(s)
+    if not goals or not goals.joins:
+        return []
+    found = match(goals,s["results"])
+    parents = goals.joins[len(goals.nodes)]
+    if item["source"] or not all(p in found for p in parents):
+        raise ValueError("目标要求汇合全部结果，请先完成各项副本并重新拆解。")
+    return [found[p] for p in parents]
 
 
 def local_evidence(s):

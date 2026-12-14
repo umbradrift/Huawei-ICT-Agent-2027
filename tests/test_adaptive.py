@@ -124,3 +124,21 @@ class Adaptive(TestCase):
         rows = [dict(id=i,step=p,status="ok",tool=p["tool"],receipt={"files":{"a":"b"}})
                 for i,p in enumerate(nodes+[nodes[0]],1)]
         self.assertEqual(match(Goals(nodes=nodes),rows),{1:6,2:2,4:4})
+
+    def test_join_requires_all_parents(self):
+        from src.desk.intent import without,blocked
+        from src.desk.rehearsal import JOIN_GOAL
+        from src.desk.planning import propose
+        from src.desk.objectives import local_evidence
+        t = Session.create(self.db,self.catalog,JOIN_GOAL)
+        t.plan(propose(t))
+        self.assertEqual([p["tool"] for p in without(t,0)],["page_tables"])
+        for _ in range(2):
+            t.record(Output("ok",receipt={"files":{"a":"b"}}))
+        for sources in [(),(2,1)]:
+            with self.assertRaises(ValueError):
+                t.perform(Context(self.root,sources=sources,destination=self.root))
+        t.record(Output("unused",receipt={"files":{"x":"y"}}))
+        self.assertFalse(local_evidence(t.s))
+        t = Session.create(self.db,self.catalog,"不要分别提取网页正文")
+        self.assertTrue(blocked(t.s,step("page_text")))

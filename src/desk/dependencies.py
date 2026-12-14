@@ -18,7 +18,7 @@ class Node:
 
 def ordered(state):
     return (bool(state.get("branch")) or
-              re.search(r"先.{0,100}(?:再|后|才)|然后|之后|再|完成后|才可|接着|依次|逐个|串行|不要并行|禁止并行",
+              re.search(r"先.{0,100}(?:再|后|才)|然后|之后|再|汇合|一并为|汇集|合在一起|汇总以上|完成后|才可|接着|依次|逐个|串行|不要并行|禁止并行",
                         " ".join([state["goal"],*state["notes"]])))
 
 
@@ -196,9 +196,12 @@ def repair_graph(session, broken):
     if s["queue"] or s.get("retry_tail") or not broken or not set(broken)<={
             r["id"] for r in rows if r["status"]=="ok" and r["receipt"].get("files")}:
         raise ValueError("需先处理待办，或选择有效的历史副本。")
+    replaced = {r["replaces"] for r in rows if r.get("replaces") and r["status"]=="ok"}
     remap, links, draft = {}, {}, []
     for row in rows:
         n = row["id"]
+        if n in replaced:
+            continue
         item = deepcopy(row["step"])
         parents = row.get("sources",[])
         if n not in broken and item["source"] not in remap and not remap.keys() & set(parents):
