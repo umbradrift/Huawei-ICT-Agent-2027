@@ -244,4 +244,4 @@ class Runtime:
 
 
 if __name__ == "__main__":
-    create_app().run()
+    create_app().run(host=os.getenv("AGENTARTS_BIND_IP", "0.0.0.0"), port=int(os.getenv("PORT", "8080")))

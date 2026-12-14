@@ -107,11 +107,13 @@ $env:AGENTARTS_TOKYO_WORKFLOW_STYLE = "direct"                  # 如接口要�
 
 | 验证类别 | 状态 | 说明 |
 | --- | --- | --- |
-| 控制台能力核验（`cn-southwest-2`） | **已实勘** | 确认高代码运行时（ARM/x86、HTTP/MCP、8080、API Key 键值对、限时免费）、SWR、MaaS 模型及已有 `东京民宿助手工作流` |
-| 协议契约与源包隔离（`scripts.check_handoff`） | **已通过（离线）** | 149 项工具目录同步一致，v1/v2 报文校验通过，独立源包在隔离无桌面环境下通过复检 |
+| 控制台能力核验（`cn-southwest-2`） | **已实勘** | 确认高代码运行时（ARM/x86、HTTP/MCP、8080、API Key 认证、限时免费）、SWR、MaaS 模型及已有 `东京民宿助手工作流` |
+| 协议契约与源包隔离（`scripts.check_handoff`） | **已通过（离线）** | 149 项工具目录同步一致，v1/v2 报文校验通过，独立源包在隔离无桌面环境下通过复检（SHA-256: `838539c0...`） |
 | 离线演练（`src.desk.rehearsal`） | **已通过（7/7）** | 查找备份还原、空结果、备份变更、用户拒绝、中断并发、模拟规划协议、多路交付重建全部通过 |
-| 单元测试（运行时 + 工作流模块） | **已通过（离线）** | 覆盖自定义 API Key Header、网关包装响应解包、工作流调用与脱敏错误提示、v2 `check_summary` 类型兼容（SDK 进程内测试在未装 `agentarts-sdk` 的桌面环境按预期跳过） |
-| 真实镜像构建、SWR 推送与云端端到端调用 | **待实测** | 本机无 Docker 且未创建真实云端付费/托管资源；完成上方第三节部署后，需依次记录「运行时自检 probe」「真实模型规划任务」「工作流调用」「拒绝与变更恢复」四项脱敏证据 |
+| 真实官方 SDK + 单元测试 | **已通过（12/12，0 跳过）** | 隔离环境安装 `agentarts-sdk==0.1.13`，解压 `planner.zip` 实跑 `check_planner.py` 及 `test_sdk_in_process` 全部通过 |
+| Docker 镜像构建与 SWR 推送 | **已实测通过** | 在 WSL Ubuntu (Docker 29.1.3，关闭 OCI 媒体类型) 构建 `x86_64` 镜像并通过本地容器 `/ping` + v2 探测，已推送至 `swr.cn-southwest-2.myhuaweicloud.com/ict-agent-2027-gy/ict-agent-planner:v1.0.1`（digest `sha256:187d6e98...`） |
+| AgentArts 托管运行时真实部署与 HTTPS 探测 | **已实测通过** | 已部署 `ict-windows-planner`（ID: `c0428652-3df1-4a69-b145-ada6377c090e`，版本 `v2`，状态 `正常`，创建费用限时免费）。实测定位并修复了 `agentarts-sdk==0.1.13` 在微虚机沙箱下未显式绑定 `0.0.0.0` 导致的 `[NA.90001] warmup health check overtime` 问题；实测 HTTPS 端点 `https://defaultgw-hbsdemzxg4.cn-southwest-2.huaweicloud-agentarts.com/runtimes/ict-windows-planner/invocations?endpoint=Latest`：**v1 探测 200（6.24 s）、v2 协议协商 200（5.61 s，`features=["usage","layout","revision"]`）、错误密钥 HTTP 401 拦截** |
+| 云端真实文本模型规划调用 & 工作流发布联调 | **待实测** | 运行时环境变量尚未注入付费模型密钥（`ICT_CHAT_BASE_URL` / `ICT_CHAT_MODEL` / `ICT_CHAT_API_KEY`）；待在控制台注入模型参数并在工作流「渠道管理」发布 API 后完成真实 LLM 规划与工作流端到端实测 |
 
 ---
 

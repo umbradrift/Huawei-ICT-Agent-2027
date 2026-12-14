@@ -616,3 +616,10 @@ python -m scripts.check_delivery 执行 125 种已知路由的 375 个问法，5
 - 新增 `src/assistant/workflow.py` 并在 `src/assistant/builtin.py` 注册 `tokyo_homestay`（「东京民宿助手（AgentArts 工作流）」，联网需确认），实现高代码运行时规划器 + 低代码工作流 + Windows 本机安全执行的混合架构，工具目录同步更新至 149 项。
 - 新增 `scripts/build_agentarts_image.sh` 与 `scripts/build_agentarts_image.ps1`（自动关闭 OCI 媒体类型以兼容 SWR 基础版）、更新 `.env.example` 与 `docs/agentarts-adaptation.md`。
 - 离线验收通过：`scripts.check_handoff`（149 项工具、v1/v2 协议与源包隔离检查）、`src.desk.rehearsal`（7/7）、`tests.test_assistant_runtime` 与 `tests.test_agentarts_workflow` 全部通过（未装 `agentarts-sdk` 的单测项按预期跳过）。因本机未安装 Docker 且尚未创建真实云端实例，镜像构建、SWR 推送与线上真实 API 端到端调用标注为待实测。
+
+## 2026-12-14 · AgentArts 真实镜像构建、SWR 推送与云端运行时 HTTPS 探测通过
+
+- 在独立虚拟环境安装官方 `agentarts-sdk==0.1.13`，解压 `planner.zip` 实跑 `check_planner.py` 及 12 项运行时/工作流测试（含 `test_sdk_in_process`），12/12 全部通过（0 跳过）。
+- 在 WSL Ubuntu 安装 Docker 29.1.3，关闭 OCI 媒体类型构建 `x86_64` 镜像并在本地容器验证 `GET /ping` 与 `POST /invocations` v2 探测通过；在华为云西南-贵阳一 (`cn-southwest-2`) SWR 创建组织 `ict-agent-2027-gy` 并推送镜像。
+- 首次部署 `v1.0.0` 到 AgentArts 运行时 `ict-windows-planner`（ID `c0428652-3df1-4a69-b145-ada6377c090e`）时，实测暴露平台问题：`[NA.90001] warmup health check overtime`。核查 `agentarts-sdk==0.1.13` 源码确认其默认 `run()` 在微虚机沙箱未显式绑定 `0.0.0.0`。在 `src/assistant/runtime.py` 改为显式绑定 `host=os.getenv("AGENTARTS_BIND_IP", "0.0.0.0"), port=int(os.getenv("PORT", "8080"))`，重新构建推送 `swr.cn-southwest-2.myhuaweicloud.com/ict-agent-2027-gy/ict-agent-planner:v1.0.1`（digest `sha256:187d6e98...`）并更新运行时至 `v2`（状态 `正常`，创建费用限时免费）。
+- 对真实公网地址 `https://defaultgw-hbsdemzxg4.cn-southwest-2.huaweicloud-agentarts.com/runtimes/ict-windows-planner/invocations?endpoint=Latest` 执行实测：`Authorization: Bearer` 鉴权下 **v1 探测 HTTP 200（6.24 s）**、**v2 协议协商 HTTP 200（5.61 s，`features=["usage","layout","revision"]`）**、**错误密钥返回 HTTP 401**。服务端模型环境变量（`ICT_CHAT_*`）尚未注入，真实 LLM 规划与低代码工作流线上调用留待用户配置模型密钥后验证。
