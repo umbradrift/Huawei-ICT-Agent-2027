@@ -178,14 +178,14 @@ class Studio(Desk):
                     parent=self.parent_id)
 
     def discover(self):
-        choices = patterns.discover(self.tasks,self.catalog)
+        choices = patterns.ranked_history(self.tasks,self.catalog)
         if not choices:
             return self.show("尚未在至少两项已完成任务中找到相同的连续成功步骤。")
-        n = self.choose("仅提取结构，替换草稿",[f"{hits} 个任务 · "+" → ".join(
-            self.catalog.tools[p["tool"]].title for p in items) for hits,items in choices])
+        n = self.choose("仅提取结构，替换草稿",[f"{label} · {hits}/{total} 次成功 · "+" → ".join(
+            self.catalog.tools[p["tool"]].title for p in items) for label,hits,total,items in choices])
         if n is not None:
             self.parent_id = None
-            self.items,self.goal,self.rule,self.route = choices[n][1],"",{},"default"
+            self.items,self.goal,self.rule,self.route = choices[n][3],"",{},"default"
             self.render()
 
     def revision(self):

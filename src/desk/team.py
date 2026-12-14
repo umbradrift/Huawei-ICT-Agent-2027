@@ -16,13 +16,17 @@ def briefs(session,groups):
     if s.get("decisions",0)+len(groups)>s.get("calls",40):
         raise ValueError("任务剩余规划请求次数不足。")
     budget.check(s,len(groups))
+    priorities = recommend(session)
     result = []
     for group in groups:
         if group not in GROUPS:
             raise ValueError("未知领域。")
         query = " ".join([s["goal"],*s["notes"][-3:]])[:4000]
-        page = session.catalog.search(query,group)
-        cards = [c for c in page["cards"] if c["id"] not in s["denied"]][:6]
+        page = session.catalog.search(query,group,all_cards=True)
+        preferred = priorities.get(group,[])
+        cards = [c for c in page["cards"] if c["id"] not in s["denied"]]
+        cards.sort(key=lambda c:c["id"] not in preferred)
+        cards = cards[:6]
         if not cards:
             raise ValueError("该领域没有可使用的工具。")
         payload = session.payload()
@@ -97,3 +101,21 @@ def collaborate(session,requests,invoke,provider,stop,*,approved=False):
         report += " 存在不同的写入或交接方案，均未采用，请手动核对 "+"、".join(sorted(conflicts))
     session.change("team_merge",state="review" if merged else "ready",queue=merged,error=report,
                    planner_trace=trace)
+
+
+def recommend(session):
+    """Recommend domains with pending evidence only. Do not send or reserve anything."""
+    from .planning import propose
+    from .intent import blocked
+    s = session.s
+    used = {r["tool"] for r in s["results"] if r["status"] in ("ok","confirmed")}
+    candidates = {}
+    for item in propose(session):
+        key = item["tool"]
+        if key in used or blocked(s,item):
+            continue
+        tool = session.catalog.tools[key]
+        candidates.setdefault(tool.group,[]).append(key)
+    limit = min(s.get("workers",3),max(0,s.get("calls",40)-s.get("decisions",0)))
+    ranked = sorted(candidates,key=lambda group:-len(candidates[group]))
+    return {group:candidates[group] for group in ranked[:limit]}

@@ -69,3 +69,31 @@ class Adaptive(TestCase):
         self.t.record(Output("failed",status="failed"))
         self.assertFalse(self.t.s["queue"])
         self.assertEqual(len(self.t.s["retry_tail"]),2)
+
+    def test_recommended_domains(self):
+        from src.desk.team import recommend,briefs
+        t = Session.create(self.db,self.catalog,"电脑运行慢，备份文件")
+        self.assertEqual(set(recommend(t)),{"system","files"})
+        self.assertFalse(t.s["queue"])
+        self.assertIn("backup",[c["id"] for c in briefs(t,["system","files"])[1]["cards"]])
+        t.change("restrict",denied=["backup"])
+        self.assertEqual(list(recommend(t)),["system"])
+        t.change("limit",calls=1,decisions=1)
+        self.assertFalse(recommend(t))
+
+    def test_history_promotion_and_regression(self):
+        from src.desk.patterns import ranked_history
+        for i in range(5):
+            t = Session.create(self.db,self.catalog,"私有路径")
+            t.plan([step("find",{"keyword":"机密"}),step("backup",source=1)])
+            t.record(Output("found",receipt={"files":{"a":"b"}}))
+            t.record(Output("end",status="ok" if i<3 else "failed"))
+            t.close(cancelled=i>=3)
+            history = ranked_history(self.db,self.catalog)
+            if i==1:
+                self.assertEqual(history[0][0],"建议试用")
+            if i==2:
+                self.assertEqual(history[0][0],"推荐复用")
+        self.assertEqual(history[0][:3],("近期连续失败，建议回退",3,5))
+        self.assertNotIn("机密",str(history))
+        self.assertNotIn("私有路径",str(history))

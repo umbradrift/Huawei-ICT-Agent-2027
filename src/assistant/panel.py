@@ -338,13 +338,18 @@ class TaskCenter:
         return result
 
     def team(self):
-        from ..desk.team import briefs,collaborate
+        from ..desk.team import briefs,collaborate,recommend
         from .catalog import GROUPS
         session = self.require()
         session.require("ready")
         names = list(GROUPS)
-        raw = simpledialog.askstring("并行规划","填写领域编号，空格分隔，按所填顺序合并。\n"+"\n".join(
-            f"{i+1} · {GROUPS[k]}" for i,k in enumerate(names)),parent=self.window)
+        roles = recommend(session)
+        initial = " ".join(str(names.index(k)+1) for k in roles) if len(roles)>=2 else ""
+        hint = "当前目标推荐如下，编号可改" if initial else "当前目标建议单领域规划，如需协作请手选至少两个领域"
+        lines = [f"{i+1} · {GROUPS[k]}"+(" ← "+"、".join(session.catalog.tools[t].title
+                 for t in roles[k]) if k in roles else "") for i,k in enumerate(names)]
+        raw = simpledialog.askstring("并行规划",hint+"，空格分隔。\n"+"\n".join(lines),
+                                     initialvalue=initial,parent=self.window)
         if not raw:
             return
         ids = list(map(int,raw.split()))

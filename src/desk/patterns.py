@@ -15,11 +15,11 @@ def signature(items):
     return json.dumps(items,ensure_ascii=False,sort_keys=True,separators=(",",":"))
 
 
-def windows(catalog,rows):
+def observations(catalog,rows):
     for i in range(len(rows)):
         items = []
         for j,row in enumerate(rows[i:i+6],i):
-            if row["status"] not in {"ok","confirmed"}:
+            if row.get("sources") or row["status"] not in {"ok","confirmed","failed","missing"}:
                 break
             item = row["step"]
             try:
@@ -33,8 +33,17 @@ def windows(catalog,rows):
             if source:
                 safe["source"] -= i
             items.append(safe)
+            success = row["status"] in {"ok","confirmed"}
             if len(items)>=2:
-                yield signature(items)
+                yield j,signature(items),success
+            if not success:
+                break
+
+
+def windows(catalog,rows):
+    for _,stamp,success in observations(catalog,rows):
+        if success:
+            yield stamp
 
 
 def discover(db,catalog,limit=12):
@@ -133,3 +142,42 @@ def dry_run(catalog,data,goal):
             else:
                 lines.append("未找到可触发空结果分支的搜索步骤。")
         return "\n".join(lines)
+
+
+def ranked_history(db,catalog,limit=12):
+    """One observation per closed task and structure. Latest attempt wins."""
+    history = {}
+    for key,_,state,_ in db.recent():
+        if state not in ("done","cancelled"):
+            continue
+        rows = db.load(key)["results"]
+        outcomes = {}
+        for _,stamp,success in sorted(observations(catalog,rows)):
+            if state=="done" or not success:
+                outcomes[stamp] = success
+        for stamp,result in outcomes.items():
+            history.setdefault(stamp,[]).append(result)
+    ranked = []
+    for stamp,series in history.items():
+        wins = sum(series)
+        if wins<2:
+            continue
+        items = json.loads(stamp)
+        alert = series[:2]==[False,False]
+        label = "近期连续失败，建议回退" if alert else (
+            "推荐复用" if wins>=3 and all(series[:3]) else "建议试用")
+        ranked.append((alert,-(wins+1)/(len(series)+2),-wins,-len(items),stamp,label,len(series)))
+    result = []
+    for _,_,neg,_,stamp,label,count in sorted(ranked):
+        items = json.loads(stamp)
+        if any(-neg==w and count==n and label==l and items==other[:len(items)]
+               for l,w,n,other in result):
+            continue
+        try:
+            flows.verify(catalog,items,"复用本机历史步骤")
+        except (KeyError,ValueError):
+            continue
+        result.append((label,-neg,count,items))
+        if len(result)>=limit:
+            break
+    return result
