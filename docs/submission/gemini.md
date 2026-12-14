@@ -2,7 +2,32 @@
 
 ## 可以直接发送的任务说明
 
-> 请接手私有仓库 `umbradrift/Huawei-ICT-Agent-2027` 的最新 main，记录实际提交 SHA。项目是 Windows 桌面助手，目标是让华为云 AgentArts（智果）承担核心规划。先阅读 AGENTS.md、docs/submission/README.md、本文件和 docs/submission/planner-examples.json。保留现有本机执行、审批、恢复和证据核验，用最小变更适配实际工作空间。先复现离线检查，再将控制台所见与下方协议逐项比对。确认所选区域、应用类型、运行时地址、鉴权、请求与响应包装、模型和费用边界。凭据仅通过安全配置注入，任何真实资源创建、对外发布和付费操作按用户授权范围进行。不要上传桌面数据库、用户文件或完整工具执行器。平台能力未知时列出差异，不要猜测接口。完成后提供脱敏的版本与验证记录，区分已实现、已部署、已实测和待确认。
+> 请接手仓库 `umbradrift/Huawei-ICT-Agent-2027` 的最新 main，记录实际提交 SHA。项目是 Windows 桌面助手，目标是让华为云 AgentArts（智果）承担核心规划。先阅读 AGENTS.md、docs/submission/README.md、本文件和 docs/submission/planner-examples.json。保留现有本机执行、审批、恢复和证据核验，用最小变更适配实际工作空间。先复现离线检查，再将控制台所见与下方协议逐项比对。确认所选区域、应用类型、运行时地址、鉴权、请求与响应包装、模型和费用边界。凭据仅通过安全配置注入，任何真实资源创建、对外发布和付费操作按用户授权范围进行。不要上传桌面数据库、用户文件或完整工具执行器。平台能力未知时列出差异，不要猜测接口。完成后提供脱敏的版本与验证记录，区分已实现、已部署、已实测和待确认。
+
+## 适配目标与依据（2026-12-14）
+
+**优先交付一个由 AgentArts 高代码运行时托管的 Python 规划智能体，采用 HTTP 入站，与现有 Windows 客户端协作。** 这是按仓库结构选择的实现方案。下述技术文档说明平台能力，不能单独证明参赛资格。开始前对照本队报名页的赛题二要求与材料模板。
+
+| 方案 | 用途与取舍 | 官方依据 |
+| --- | --- | --- |
+| 高代码自有镜像，首选 | 保留现有 Dockerfile 和 Python 入口。构建规划镜像、推送 SWR、在运行时选择对应架构和版本。桌面传输优先沿用 API Key、HTTPS 和原 JSON | [托管方式比较](https://support.huaweicloud.com/qs-agentarts/agentarts_04_0004.html) · [控制台部署](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_031.html) |
+| SDK Toolkit，等价部署途径 | 在工作空间支持且有构建环境时使用自研代码部署。检查生成的启动入口、镜像和依赖，避免覆盖本项目打包文件 | [SDK 应用框架](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_038.html) · [SDK 部署](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_030.html) |
+| 智果工作流，备选或补充 | 若本队模板明确要求低代码资产，或账户只能使用低代码，优先编排目标理解、工具选择和结构化决策。使用工作流实际发布的 API 与认证方式。高代码和低代码也可通过 API 相互调用 | [发布工作流](https://support.huaweicloud.com/lowcode-agentarts/agentarts_05_0053.html) · [工作流调用](https://support.huaweicloud.com/lowcode-agentarts/agentarts_05_0055.html) · [组合使用](https://support.huaweicloud.com/agentarts_faq/agentarts_09_0038.html) |
+| MCP 服务 | 当智能体本身要供其他模型作为工具使用时再考虑。当前桌面请求规划决定，先用 HTTP 足够。不要把 148 个有本机授权边界的入口批量暴露到公网 | [HTTP 入站及协议选择](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_070.html) |
+
+### 最容易踩坑的地方
+
+- [调用智能体](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_066.html)允许应用自定义请求体。官方示例中的 message 字段可以换成当前的 version 和 state。先复用现有约定。若工作空间选择 IAM，现有 Bearer 客户端不能直接使用，需单独做签名适配。将网关认证与模型提供方认证分开。
+- HTTP 入站文档给出 ARM64，控制台部署文档也列了 x86。优先按目标区域能选择的架构构建，支持时选 Linux ARM64，核对镜像清单和监听端口。运行时需能出站访问文本模型。当前演示不要求开启文件上传下载。
+- 使用 SDK Toolkit 前先确认 SWR 组织和权限。SDK 部署文档指出基础版 SWR 对 OCI 镜像格式有限制。若构建机使用较新 Docker，提前核对镜像格式。
+- [会话操作](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_228.html)描述了同一会话标识与运行环境关联的机制。会话标识不能替代本机历史、记忆和审批。任务恢复时仍以桌面日志为准。
+- 当前代码的联调基线是 `539ba2b3c4a1566085267081f6c66b68badbff0b`。建议新建 `agentarts-adaptation` 分支，按功能提交并推回 GitHub，发 PR 供核对。不要强推主分支。仓库公开只解决读取问题，推回仍需写权限。
+
+### 赛题与交付
+
+[华为 ICT 人才培养赛题二入口](https://www.sina.cn/news/detail/5361590368731334.html)对应基于华为云 AgentArts 平台设计和应用智能体。[12 月 8 日初赛提交提醒](https://m.weibo.cn/2/detail/5373776814410049)和[赛事报名入口](https://e.huawei.com/cn/talent/ict-academy/#/ict-contest?compId=85132018)供队伍核对。[北京工业大学校赛通知](https://cs.bjut.edu.cn/info/1076/4323.htm)列出了附件 2 赛题汇总和附件 3-2 赛题二作品信息收集表，只能作为参考。此次未取得本队正式模板或确认平台资产导出格式。不要把本仓库的协议样例、源码压缩包或高校校赛表格当成全国统一模板。
+
+为便于交付，建议保留智果侧设计、应用版本、部署记录和脱敏运行轨迹，并用同一任务关联桌面批准、结果文件与核验记录。技术方案、源码、短演示和本队上传页所需文件分别准备，截止时刻、格式、命名和大小以本队实际页面为准。
 
 ## 接手前先定位
 
