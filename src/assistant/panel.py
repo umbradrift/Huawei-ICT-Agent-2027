@@ -683,18 +683,18 @@ class TaskCenter:
                 return None
             ctx.window = rows[n][0]
             note.append(labels[n])
-        if tool.key=="cross_check":
-            previous = [r for r in self.active.s["results"] if r["tool"] in ("cross_check","cross_tables")
-                        and r["status"]=="ok" and r["receipt"].get("files")]
+        from ..desk.revisions import supports,TRANSFORMS
+        if not batch and (tool.key=="cross_check" or tool.key in TRANSFORMS):
+            previous = [r for r in self.active.s["results"] if supports(tool.key,r)]
             if previous:
-                n = select_one(self.window,"如需复用，仍会检查四份当前输入与上版输出",["全部重新生成"]+
+                n = select_one(self.window,"选择旧版以复用未变的输出，仍需读取当前输入",["全部重新生成"]+
                                [f"#{r['id']} · {r['receipt']['root']}" for r in previous])
                 if n is None:
                     return None
                 if n:
                     old = previous[n-1]
                     ctx.reuse_result = old["id"]
-                    note.append(f"复读 #{old['id']} 的副本，核验一致才复用表格。原目录保留。"+
+                    note.append(f"复读 #{old['id']} 的副本，核验一致才复用。原目录保留。"+
                                 old["receipt"]["root"])
         if tool.key=="key_align":
             values = Form(self.window,"按所选文件顺序，键列名称可不同",[

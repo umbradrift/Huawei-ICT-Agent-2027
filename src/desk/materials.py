@@ -22,12 +22,7 @@ def requirements(text):
     return " ".join(present),size[1] if size else "20"
 
 
-def pack(files,required,title,mb):
-    if not 0<float(mb)<=128 or not files:
-        raise ValueError("目标体积应在 0–128 MiB 之间，请选择材料。")
-    if not title.strip() or "/" in title or "\\" in title:
-        raise ValueError("请提供单个压缩包名。")
-    name = safe_name(title.removesuffix(".zip")+".zip")
+def require_materials(files,required):
     missing = []
     for term in required.replace("，"," ").replace(","," ").split():
         pattern = REQUIRED.get(term,re.escape(term))
@@ -35,6 +30,15 @@ def pack(files,required,title,mb):
             missing.append(term)
     if missing:
         raise ValueError("缺少非空文件或名称不匹配 · "+"、".join(missing))
+
+
+def pack(files,required,title,mb):
+    if not 0<float(mb)<=128 or not files:
+        raise ValueError("目标体积应在 0–128 MiB 之间，请选择材料。")
+    if not title.strip() or "/" in title or "\\" in title:
+        raise ValueError("请提供单个压缩包名。")
+    name = safe_name(title.removesuffix(".zip")+".zip")
+    require_materials(files,required)
     stream = BytesIO()
     with ZipFile(stream,"w",ZIP_DEFLATED,compresslevel=7) as out:
         for f,data in files.items():

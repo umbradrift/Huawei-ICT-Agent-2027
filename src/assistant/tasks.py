@@ -404,15 +404,16 @@ class Session:
             if current["rev"]!=self.s["rev"] or current["token"]!=token:
                 raise Conflict("任务已变更。")
             from .meter import stage
-            if tool.key in ("cross_check","cross_tables"):
+            from ..desk.revisions import TRANSFORMS,supports
+            ctx.previous = None
+            if tool.key in ("cross_check","cross_tables") or tool.key in TRANSFORMS:
                 ctx.scope,ctx.derived = self.s["id"],self.derived
-                ctx.previous = None
                 if ctx.reuse_result:
                     n = ctx.reuse_result
                     if type(n)!=int or not 1<=n<=len(self.s["results"]):
                         raise ValueError("上版编号失效。")
                     old = self.s["results"][n-1]
-                    if old["tool"] not in ("cross_check","cross_tables") or old["status"]!="ok" or not old["receipt"].get("files"):
+                    if not supports(tool.key,old):
                         raise ValueError("上版记录不可用。")
                     ctx.previous = old["receipt"]
                     ctx.previous_partial = old["tool"]=="cross_tables"

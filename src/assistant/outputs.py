@@ -47,13 +47,15 @@ def output_dir(destination, token):
     return root_path(destination) / ("ICT-" + token)
 
 
-def publish(ctx, files, label):
+def publish(ctx, files, label, *, versions=None):
     ctx.check()
     if not 1 <= len(files) <= 500 or sum(map(len, files.values())) > LIMIT:
         raise ValueError("空输出或超过 500 项、128 MiB 限制。")
     hashes = {safe_name(k): sha256(v).hexdigest() for k, v in files.items()}
     if len(set(k.casefold() for k in hashes)) != len(files):
         raise ValueError("输出名称重复。")
+    if versions is not None and set(versions)!=set(files):
+        raise ValueError("版本与输出文件不匹配")
     root = output_dir(ctx.destination, ctx.token)
     paths = {k.casefold() for k in hashes}
     for name in paths:
@@ -62,6 +64,8 @@ def publish(ctx, files, label):
     root.mkdir()
     identity = _identity(_checked_path(root.parent, root))[:2]
     receipt = {"root": str(root), "files": hashes, "identity": list(identity)}
+    if versions is not None:
+        receipt["versions"] = dict(versions)
     checkpoint = getattr(ctx,"before_write",None)
     if checkpoint:
         checkpoint(receipt)
@@ -89,12 +93,17 @@ def publish(ctx, files, label):
                   "bytes": sum(map(len, files.values()))}, receipt)
 
 
-def verified_files(receipt, *, withdrawn=False):
+def receipt_root(receipt, *, withdrawn=False):
     root = root_path(receipt["root"])
     prefix = "ICT-withdrawn-" if withdrawn else "ICT-"
     if (not re.fullmatch(prefix + r"[0-9a-f]{32}", root.name)
             or list(_identity(root.stat())[:2]) != receipt["identity"]):
         raise ValueError("原输出目录身份已变化。")
+    return root
+
+
+def verified_files(receipt, *, withdrawn=False):
+    root = receipt_root(receipt,withdrawn=withdrawn)
     expected = receipt["files"]
     folders = {p for name in expected for p in (root / safe_name(name)).parents if p.is_relative_to(root)}
     seen = set()

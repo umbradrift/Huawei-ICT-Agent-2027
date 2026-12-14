@@ -149,14 +149,30 @@ def checked_zip(ctx, maximum):
     required = ctx.text.strip()
     if not required.replace("，"," ").replace(","," ").strip() or len(required) > 300:
         raise ValueError("请先核对并填写必交材料类别或文件名关键词。")
-    copies = materials.pack(files, required, "submission", maximum/MIB)
-    body = copies["submission.zip"]
+    from . import revisions
+    stamp = revisions.version("checked_zip",files)
+    body = revisions.prior(ctx,stamp)
+    reused = body is not None
+    if reused:
+        materials.require_materials(files,required)
+        if len(body)>maximum:
+            raise ValueError("旧包超过当前上限，请调整材料。")
+        copies = {"submission.zip":body}
+    else:
+        copies = materials.pack(files, required, "submission", maximum/MIB)
+        body = copies["submission.zip"]
     with ZipFile(BytesIO(body)) as z:
+        if len(z.infolist())!=len(files) or set(z.namelist())!=set(files):
+            raise ValueError("压缩包清单与材料不一致。")
         for name, data in files.items():
             ctx.check()
             if z.read(name) != data:
                 raise ValueError("压缩包与来源文件内容不一致。")
-    return publish(ctx, copies, f"已核对 {len(files)} 个条目和体积，需本人确认内容")
+    if reused and inputs(ctx,maximum=60)!=files:
+        raise ValueError("核验期间输入已改变。")
+    out = publish(ctx,copies,f"已核对 {len(files)} 个条目和体积，需本人确认内容",
+                  versions={"submission.zip":stamp})
+    return revisions.annotate(out,list(copies) if reused else [])
 
 
 def register(catalog):

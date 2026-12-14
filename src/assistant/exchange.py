@@ -338,6 +338,12 @@ def run(ctx,key):
         return reconcile(ctx,tables_only=key=="cross_tables")
     title,_,_,allowed = CARDS[key]
     docs = inputs(ctx,allowed,maximum=12,limit=32*MIB)
+    from ..desk import revisions
+    if key in revisions.TRANSFORMS:
+        files,versions,used = revisions.independent(ctx,key,docs,transform)
+        if getattr(ctx,"previous",None) and inputs(ctx,allowed,maximum=12,limit=32*MIB)!=docs:
+            raise ValueError("复用期间输入发生变化。")
+        return revisions.annotate(publish(ctx,files,title,versions=versions),used)
     result = transform(ctx,key,docs)
     if key in READ_ONLY:
         return Output(f"{title}完成，共检查 {len(docs)} 个输入，详情仅在本机显示。",result,{"count":len(docs)})
