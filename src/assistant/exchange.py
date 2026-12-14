@@ -18,6 +18,7 @@ WEB = {".html",".htm"}
 PDF = {".pdf"}
 # The first phrase doubles as an unambiguous local planning cue.
 CARDS = {
+    "cross_tables":("三表预核对","先核对三表","无通知时先交付明细、分组和来源清单",TABLE|WEB),
     "key_align":("按键对齐","两表对齐 按列匹配","左右列并列显示，标注缺失与差异",TABLE),
     "cross_check":("多源核对","多表与网页核对","明细、分组、简报与来源清单",TABLE|WEB|{".txt"}),
     "word_layout":("报告自动排版","Word排版 文档加目录","Word 课程报告、目录和页码",office.DOCS),
@@ -332,9 +333,9 @@ def run(ctx,key):
     if key=="key_align":
         from ..desk.alignment import align
         return align(ctx)
-    if key=="cross_check":
+    if key in ("cross_check","cross_tables"):
         from ..desk.reconcile import run as reconcile
-        return reconcile(ctx)
+        return reconcile(ctx,tables_only=key=="cross_tables")
     title,_,_,allowed = CARDS[key]
     docs = inputs(ctx,allowed,maximum=12,limit=32*MIB)
     result = transform(ctx,key,docs)
@@ -348,6 +349,8 @@ def register(catalog):
         read = key in READ_ONLY
         extensions = "、".join(sorted(allowed)) if allowed else "普通文件"
         help_text = f"本机处理 1–12 个输入，共计不超过 32 MiB。{extensions}。"
+        if key=="cross_tables":
+            help_text = "仅选 UTF-8 单表 HTML 和两份 CSV/XLSX，合计 32 MiB。缺通知时先核对表格，不生成简报。"
         if key=="cross_check":
             help_text = "本机读取一份单表 HTML、两份 CSV/XLSX 和一份 TXT 通知，共 32 MiB。整行去重，首列分组，通知原文和文件名写入副本，需人工核对。"
         if allowed==WEB:
@@ -379,7 +382,7 @@ CUES["webdesk"] = r"公开网页摘录|多标签摘录|摘录公开网页"
 
 def compatible(upstream,downstream):
     ext = OUTPUT_TYPE.get(upstream)
-    return bool(ext and downstream!="cross_check" and downstream in CARDS and (not CARDS[downstream][-1] or ext in CARDS[downstream][-1]))
+    return bool(ext and downstream not in ("cross_check","cross_tables") and downstream in CARDS and (not CARDS[downstream][-1] or ext in CARDS[downstream][-1]))
 
 
 def requests(state,goal):

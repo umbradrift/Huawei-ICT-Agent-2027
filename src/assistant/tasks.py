@@ -404,7 +404,7 @@ class Session:
             if current["rev"]!=self.s["rev"] or current["token"]!=token:
                 raise Conflict("任务已变更。")
             from .meter import stage
-            if tool.key=="cross_check":
+            if tool.key in ("cross_check","cross_tables"):
                 ctx.scope,ctx.derived = self.s["id"],self.derived
                 ctx.previous = None
                 if ctx.reuse_result:
@@ -412,9 +412,10 @@ class Session:
                     if type(n)!=int or not 1<=n<=len(self.s["results"]):
                         raise ValueError("上版编号失效。")
                     old = self.s["results"][n-1]
-                    if old["tool"]!="cross_check" or old["status"]!="ok" or not old["receipt"].get("files"):
+                    if old["tool"] not in ("cross_check","cross_tables") or old["status"]!="ok" or not old["receipt"].get("files"):
                         raise ValueError("上版记录不可用。")
                     ctx.previous = old["receipt"]
+                    ctx.previous_partial = old["tool"]=="cross_tables"
             with stage(self.s["id"],tool.key):
                 result = self.catalog.execute(tool.key, item["args"], ctx)
         except Conflict:
@@ -463,9 +464,9 @@ class Session:
                     self.db.load(self.s["id"])["rev"]!=self.s["rev"]):
                 raise Conflict("未授权、任务仍在执行或状态已变化。")
         paths = verified_files(receipt)
-        if self.s["queue"][0]["tool"]=="cross_check":
+        if self.s["queue"][0]["tool"] in ("cross_check","cross_tables"):
             from ..desk.reconcile import verify_receipt
-            verify_receipt(receipt)
+            verify_receipt(receipt,tables_only=self.s["queue"][0]["tool"]=="cross_tables")
         metrics = dict(files=len(paths),bytes=sum(p.stat().st_size for p in paths))
         self.record(Output("本人已核对中断前的副本，文件清单与摘要一致。",receipt["root"],
                            metrics,receipt,status="ok"))

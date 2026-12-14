@@ -64,6 +64,22 @@ class CrossCheck(TestCase):
         s.perform(replace(self.ctx,reuse_result=1))
         self.assertEqual(s.s["results"][-1]["metrics"]["reused"],0)
 
+    def test_missing_notice_then_resume(self):
+        from dataclasses import replace
+        from src.desk.intent import finish_issue
+        self.s.plan([step("cross_tables")])
+        self.s.perform(replace(self.ctx,inputs=self.ctx.inputs[:3]))
+        row = self.s.s["results"][0]
+        self.assertEqual(row["status"],"ok")
+        self.assertNotIn("简报.txt",row["receipt"]["files"])
+        self.assertTrue(finish_issue(self.s.s,[1]))
+        self.assertFalse(finish_issue(dict(self.s.s,goal="三表预核对，不要简报"),[1]))
+        s = Session(self.s.db,build(),self.s.db.load(self.s.s["id"]))
+        s.plan([step("cross_check")])
+        s.perform(replace(self.ctx,reuse_result=1))
+        self.assertEqual(s.s["results"][1]["metrics"]["reused"],2)
+        self.assertFalse(finish_issue(s.s,[1,2]))
+
     def interrupted(self):
         from unittest.mock import patch
         self.s.plan([step("cross_check")])

@@ -199,15 +199,15 @@ def evidence_issue(row):
         return "未找到目标"
     if row["receipt"].get("files"):
         try:
-            if row["tool"]=="cross_check":
+            if row["tool"] in ("cross_check","cross_tables"):
                 from .reconcile import verify_receipt
-                verify_receipt(row["receipt"])
+                verify_receipt(row["receipt"],tables_only=row["tool"]=="cross_tables")
             else:
                 verified_files(row["receipt"])
         except (ValueError, OSError, KeyError, TypeError, IndexError, ImportError):
             return "输出已变更或无法核验"
     elif ((row["tool"] in OUTPUT_TYPE and row["tool"]!="webdesk") or
-          row["tool"] in {"cross_check", "backup", "restore", "compact_pdf", "fit_copy", "report_pdf", "checked_zip", "named_copy"}):
+          row["tool"] in {"cross_check","cross_tables", "backup", "restore", "compact_pdf", "fit_copy", "report_pdf", "checked_zip", "named_copy"}):
         return "缺少可校验的文件清单"
     return ""
 
@@ -215,6 +215,13 @@ def evidence_issue(row):
 def finish_issue(state, refs):
     rows = [r for r in state["results"] if r["id"] in refs]
     text, denied, _, first, requested = intent(state)
+    needs_brief = False
+    for match in re.finditer("简报",text):
+        needs_brief = not NEG.search(text[max(0,match.start()-18):match.start()])
+    if ("cross_check" in requested or needs_brief) and any(
+            r["tool"]=="cross_tables" and r["status"] in OK for r in state["results"]) and not any(
+            r["tool"]=="cross_check" and r["status"] in OK for r in rows):
+        return "当前只有三表预核对，缺少多源核对及通知简报的交付证据。"
     if first and "file_manager" in requested:
         # A later backup cannot establish that a previous operation was protected.
         if not any(b["tool"] == "backup" and b["id"] < m["id"]
