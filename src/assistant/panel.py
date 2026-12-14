@@ -239,6 +239,9 @@ class TaskCenter:
                             f"  ·  引用 {len(s['hints'])} 条记忆  ·  规划请求 {s.get('decisions',0)} 次")
             from ..desk.flows import progress
             lines = [s["goal"], *s["notes"],progress(s)]
+            from .budget import report as budget_report
+            if detail := budget_report(s):
+                lines.append(detail)
             cache = self.active.derived.stats()
             if cache["entries"] or cache["saved"] or cache["bypassed"]:
                 lines.append(f"本任务表格解析复用 {cache['saved']} 次，当前 {cache['bytes']} 字节，峰值 {cache['peak']} 字节，过期 {cache['expired']}，超限跳过 {cache['bypassed']}。")
@@ -367,15 +370,27 @@ class TaskCenter:
 
     def budget(self):
         session = self.require()
-        data = Form(self.window,"任务资源预算，已发出的请求等待返回",[
+        from . import budget
+        data = Form(self.window,"规划预算 · 0 关闭对应额度，预留为估算，未报告用量按预留计",[
             ("calls","累计规划请求上限 1–100",str(session.s.get("calls",40)),1),
             ("seconds","单轮规划秒数 5–900",str(session.s.get("seconds",180)),1),
             ("workers","并行检查及领域上限 2–4",str(session.s.get("workers",3)),1),
-            ("recovery","失败时自动生成替代计划，0 关或 1 开",str(session.s.get("recovery",0)),1)]).result
+            ("recovery","失败时自动生成替代计划，0 关或 1 开",str(session.s.get("recovery",0)),1),
+            ("custom","设置 token 和单价预算填 1，保留已有设置填 0","0",1)]).result
         if data:
+            custom = data.pop("custom","0")
+            if custom=="1":
+                prices = Form(self.window,"规划预留 · 使用统一报价，不含平台附加费，不保证实际账单上限",[
+                    (k,label,str(session.s.get(k,0)),1) for k,label in budget.FIELDS]).result
+                if not prices:
+                    return
+                data.update(prices)
+            elif custom!="0":
+                raise ValueError("请填写 0 或 1")
             values = {k:int(v) for k,v in data.items()}
             if not (1<=values["calls"]<=100 and 5<=values["seconds"]<=900 and 2<=values["workers"]<=4 and values["recovery"] in (0,1)):
                 raise ValueError("预算范围无效。")
+            budget.validate(values)
             session.change("limits",**values)
 
     def assess(self):

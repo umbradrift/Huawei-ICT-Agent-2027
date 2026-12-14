@@ -4,6 +4,7 @@ from copy import deepcopy
 from time import monotonic
 
 from ..assistant.catalog import GROUPS
+from ..assistant import budget
 from ..assistant.tasks import short
 
 
@@ -14,6 +15,7 @@ def briefs(session,groups):
     s = session.s
     if s.get("decisions",0)+len(groups)>s.get("calls",40):
         raise ValueError("任务剩余规划请求次数不足。")
+    budget.check(s,len(groups))
     result = []
     for group in groups:
         if group not in GROUPS:
@@ -45,7 +47,10 @@ def collaborate(session,requests,invoke,provider,stop,*,approved=False):
         i,data = pair
         trace = dict(call=count+i,provider=provider+"/"+data["group"])
         try:
-            reply = invoke(deepcopy(data))
+            trace["failed"] = True
+            with budget.observe(trace):
+                reply = invoke(deepcopy(data))
+            trace["failed"] = False
             if (type(reply)!=dict or reply.get("action")!="plan" or set(reply)!={"action","steps"}
                     or type(reply["steps"])!=list or not 1<=len(reply["steps"])<=3):
                 return [],trace

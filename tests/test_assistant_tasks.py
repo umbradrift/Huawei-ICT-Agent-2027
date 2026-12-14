@@ -154,6 +154,36 @@ class MainTasks(unittest.TestCase):
         self.s.think(fake, lambda: bool(cancellation))
         self.assertEqual(self.reload().s["state"], "paused")
 
+    def test_usage_reservations(self):
+        from src.assistant import budget,meter
+        from src.desk.team import briefs
+        self.s.change("limits",input_limit=100,input_reserve=60,output_reserve=10,
+                      input_rate=2,output_rate=5,cost_limit=190)
+        with self.assertRaises(ValueError):
+            briefs(self.s,["files","game"])
+        def ask(data):
+            with meter.attempt("model","planner") as sample:
+                sample["usage"]=dict(prompt_tokens=55,completion_tokens=6)
+            return dict(action="search",query="x",group="",page=0)
+        self.s.think(ask)
+        s = self.reload()
+        self.assertEqual(s.s["decisions"],1)
+        self.assertEqual(budget.totals(s.s)["cost"],140)
+        self.assertEqual(s.s["state"],"paused")
+        with self.assertRaises(ValueError):
+            budget.validate(dict(cost_limit=1,input_reserve=2,output_reserve=3))
+
+    def test_unknown_cost(self):
+        from src.assistant import budget
+        self.s.change("limits",input_reserve=10,input_limit=15)
+        self.s.think(Mock(side_effect=TimeoutError))
+        self.assertTrue(self.s.s["planner_trace"][0]["failed"])
+        self.assertEqual(budget.totals(self.s.s)["input"],10)
+        self.s.resume()
+        ask = Mock()
+        self.s.think(ask)
+        ask.assert_not_called()
+
     def test_discovery_budget_and_failed_endpoint(self):
         picker = Mock(return_value={"action":"search","query":"x","group":"","page":0})
         self.s.think(picker)

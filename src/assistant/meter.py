@@ -9,6 +9,7 @@ from uuid import uuid4
 import json
 
 FIELDS = "groups goal notes hints denied error group page query cards more manuals results".split()
+observer = ContextVar("planner_observer",default=None)
 scope = ContextVar("usage_scope",default=None)
 
 
@@ -126,3 +127,5 @@ def attempt(model,role):
                    ms=round((perf_counter()-start)*1000),ok=ok,**usage)
         if capture is None:
             ledger.add(key,row,generation)
+            if observer.get() is not None:
+                observer.get().update(usage)

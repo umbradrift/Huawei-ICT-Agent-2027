@@ -272,6 +272,7 @@ class Session:
 
     def think(self, ask, cancel=lambda: False, *, provider="direct"):
         self.require("ready")
+        from . import budget
         deadline = monotonic()+self.s.get("seconds",180)
         for _ in range(10):
             if self.s.get("decisions",0)>=self.s.get("calls",40) or monotonic()>=deadline:
@@ -281,12 +282,22 @@ class Session:
                 self.pause()
                 return
             try:
+                budget.check(self.s,1)
+            except ValueError as exc:
+                self.change("budget",state="paused",error=str(exc))
+                return
+            try:
                 self.change("decision", decisions=self.s.get("decisions", 0)+1,
                             used_hints=sorted(set(self.s.get("used_hints", ())).union(self.s["hints"])))
                 started = monotonic()
-                response = ask(self.payload())
-                trace = dict(provider=provider,ms=round(1000*(monotonic()-started)),call=self.s["decisions"])
-                self.change("response",planner_trace=(self.s.get("planner_trace",[])+[trace])[-100:])
+                trace = dict(provider=provider,call=self.s["decisions"],failed=True)
+                try:
+                    with budget.observe(trace):
+                        response = ask(self.payload())
+                    trace["failed"] = False
+                finally:
+                    trace["ms"] = round(1000*(monotonic()-started))
+                    self.change("response",planner_trace=(self.s.get("planner_trace",[])+[trace])[-100:])
             except Conflict:
                 raise
             except json.JSONDecodeError:
