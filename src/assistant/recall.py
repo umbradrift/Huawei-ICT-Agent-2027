@@ -1,5 +1,7 @@
 """On-device retrieval. Candidates are not planner hints until selected by the user."""
 from collections import defaultdict, deque
+from array import array
+from functools import lru_cache
 from contextlib import closing
 from math import ceil, fsum, isfinite
 import json
@@ -19,6 +21,16 @@ def tags(row):
                                  row["title"]+"\n"+row["detail"]):
         found.add(kind+"="+normalize(name))
     return found
+
+
+def scope_terms(query):
+    """Only explicit leading filters restrict recall. Plain language still uses ranking."""
+    required = set()
+    text = query.strip()
+    while match := re.match(r"(项目|设备|课程|人物|文件|软件|主题)=([^\s，,。；;、]+)(?:[\s，,。；;、]+|$)",text):
+        required.add(match[1]+"="+normalize(match[2]))
+        text = text[match.end():]
+    return required,text
 
 
 def grams(value):
@@ -80,17 +92,24 @@ def path_scores(rows, anchors, depth=2, labels=None):
     return paths
 
 
-def similarity(query, encoded):
+def decode_vector(encoded):
     if not encoded:
-        return 0.
+        return None
     try:
         values = json.loads(encoded)
-        if not isinstance(values,list) or len(values) != len(query):
-            return 0.
-        result = fsum(x*y for x,y in zip(query,values))
-        return max(0.,min(1.,result)) if isfinite(result) else 0.
-    except (TypeError, ValueError, OverflowError):
+        if (type(values)!=list or len(values)!=512 or
+                any(type(v) not in (int,float) or not isfinite(v) for v in values)):
+            return None
+        return array("d",values)
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        return None
+
+
+def dot(query,values):
+    if values is None:
         return 0.
+    result = fsum(v*values[i] for i,v in query)
+    return max(0.,min(1.,result)) if isfinite(result) else 0.
 
 
 class Index:
@@ -98,6 +117,8 @@ class Index:
         from ..memory_history import offline_embed
         self.embed = offline_embed
         self.path = path
+        # Per-index cache. At most 8 MiB of decoded double arrays plus bookkeeping.
+        self.decode = lru_cache(maxsize=2048)(decode_vector)
         self.last_query = None
         self.refresh()
 
@@ -109,6 +130,7 @@ class Index:
         previous = {r["id"]:r for r in getattr(self,"rows",())}
         tokens = getattr(self,"tokens",{})
         labels = getattr(self,"labels",{})
+        self.decode.cache_clear()
         self.rows = current
         self.last_query = None
         self.vectors = {}
@@ -133,10 +155,13 @@ class Index:
     def search(self, query, *, seen=(), anchor=None, depth=2, limit=None, now=None):
         self.refresh()
         now = time.time() if now is None else now
+        required,query = scope_terms(query)
         query = normalize(query)
-        if not query and anchor is None:
+        if not query and not required and anchor is None:
             return []
-        rows = [r for r in self.rows if r["expires"] is None or r["expires"] > now]
+        rows = [r for r in self.rows if required<=self.labels[r["id"]] and (r["expires"] is None or r["expires"] > now)]
+        if not rows:
+            return []
         skip = set(seen)
         direct,matched = {},{}
         q = grams(query)
@@ -144,12 +169,17 @@ class Index:
             return []
         if query and anchor is None:
             if self.last_query!=(query,self.embed):
-                self.vector = unit_vector(self.embed(query))
+                dense = unit_vector(self.embed(query))
+                self.vector = [(i,v) for i,v in enumerate(dense) if v] if len(dense)==512 else []
                 self.last_query = query,self.embed
             v = self.vector
         else:
             v = ()
-        if anchor is None:
+        if anchor is None and not query:
+            direct = {r["id"]:1. for r in rows}
+            matched = {k:"、".join(sorted(required)) for k in direct}
+            anchors = []
+        elif anchor is None:
             explicit = explicit_tags(query,rows,self.labels)
             named = set()
             for tag in explicit:
@@ -166,7 +196,7 @@ class Index:
                 if not entities and not exact and hit < .08 and query not in r["topic"]:
                     continue
                 d,t = self.vectors.get(key,(None,None))
-                fused = .60*similarity(v,d)+.40*similarity(v,t)
+                fused = .60*dot(v,self.decode(d))+.40*dot(v,self.decode(t))
                 reliability = (r["wins"]+1)/(r["ratings"]+2)
                 days = max(0, now-(r["created"] or now))/86400
                 freshness = .78+.22/(1+days/90)

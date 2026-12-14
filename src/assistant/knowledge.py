@@ -78,9 +78,11 @@ class Knowledge:
         self.lookup = None
         if hasattr(self,"index"):
             del self.index
-        query = memory.normalize(self.query.get())
+        from .recall import scope_terms,tags
+        required,query = scope_terms(self.query.get())
+        query = memory.normalize(query)
         self.display([r for r in memory.entries(self.path, self.old.get())
-                      if query in memory.normalize(r["title"]+r["detail"]+r["topic"])])
+                      if (not required or required<=tags(r)) and query in memory.normalize(r["title"]+r["detail"]+r["topic"])])
 
     def related(self, more=False):
         from .recall import Index

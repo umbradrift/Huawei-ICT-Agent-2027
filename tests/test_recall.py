@@ -38,6 +38,32 @@ class Recall(unittest.TestCase):
             run_turn([],self.store,model)
         self.assertEqual(calls,["query","select"])
 
+    def test_decoded_reuse_and_invalidation(self):
+        key = self.add("历史样本","本地文件报告")
+        idx = Index(self.path)
+        self.assertEqual(idx.search("报告")[0]["id"],key)
+        misses = idx.decode.cache_info().misses
+        self.assertGreater(misses,0)
+        self.assertEqual(idx.search("文件")[0]["id"],key)
+        self.assertEqual(idx.decode.cache_info().misses,misses)
+        self.assertGreater(idx.decode.cache_info().hits,0)
+        invalidate(self.path,[key])
+        self.assertFalse(idx.search("报告"))
+        self.assertEqual(idx.decode.cache_info().currsize,0)
+
+    def test_sparse_matches_dense(self):
+        import json
+        from math import fsum
+        from src.assistant.recall import decode_vector,dot
+        from src.memory_history import offline_embed
+        from src.memory_workflow import unit_vector
+        v = unit_vector(offline_embed("周报 记录04"))
+        u = unit_vector(offline_embed("周报 记录05"))
+        self.assertEqual(dot([(i,x) for i,x in enumerate(v) if x],decode_vector(json.dumps(u))),
+                         fsum(a*b for a,b in zip(v,u)))
+        for bad in ("[]","not-json",json.dumps([float("nan")]*512)):
+            self.assertIsNone(decode_vector(bad))
+
     def test_pages(self):
         for i in range(25):
             self.add(f"同名材料第{i}次",f"报告{i}")
@@ -66,6 +92,17 @@ class Recall(unittest.TestCase):
         rows = index.search("华为云项目的数据分析报告整理")
         self.assertEqual(rows[0]["id"],best)
         self.assertIn("项目=华为云",rows[0]["reason"])
+
+    def test_scoped_query_and_follow(self):
+        a = self.add("甲","项目=星海 设备=电脑1 报告")
+        b = self.add("乙","项目=星海 设备=电脑12 另一份报告")
+        self.add("丙","项目=星海云 设备=电脑1 报告")
+        idx = Index(self.path)
+        self.assertEqual([r["id"] for r in idx.search("项目=星海 设备=电脑1 报告")],[a])
+        self.assertEqual([r["id"] for r in idx.search("项目=星海",anchor=a)],[b])
+        self.assertEqual(idx.search("项目=星海云",anchor=a),[])
+        self.assertFalse(idx.search("项目=不存在 报告"))
+        self.assertEqual({a,b},{r["id"] for r in idx.search("项目=星海")})
 
     def test_numeric_prefix(self):
         from src.assistant.recall import explicit_tags
