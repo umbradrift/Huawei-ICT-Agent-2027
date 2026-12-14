@@ -76,6 +76,8 @@ class Knowledge:
 
     def reload(self):
         self.lookup = None
+        if hasattr(self,"index"):
+            del self.index
         query = memory.normalize(self.query.get())
         self.display([r for r in memory.entries(self.path, self.old.get())
                       if query in memory.normalize(r["title"]+r["detail"]+r["topic"])])
@@ -86,7 +88,9 @@ class Knowledge:
         if not more or not self.lookup or self.lookup[0] != query:
             self.seen.clear()
             self.lookup = (query, None)
-        rows = Index(self.path).search(query, seen=self.seen, anchor=self.lookup[1])
+        if not more or not hasattr(self,"index"):
+            self.index = Index(self.path)
+        rows = self.index.search(query, seen=self.seen, anchor=self.lookup[1])
         self.seen.update(r["id"] for r in rows)
         self.display(rows)
 

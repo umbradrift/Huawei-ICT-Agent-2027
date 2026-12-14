@@ -24,13 +24,32 @@ class Recall(unittest.TestCase):
         invalidate(self.path,[b])
         self.assertFalse(Index(self.path).search("",anchor=a))
 
+    def test_inflight(self):
+        from src.memory_workflow import run_turn
+        k = self.add("手机","手机的颜色")
+        calls = []
+        def model(stage,*args):
+            calls.append(stage)
+            if stage=="query":
+                return dict(query="手机")
+            invalidate(self.path,[k])
+            return dict(action="expand",memory_id="1")
+        with self.assertRaisesRegex(ValueError,"记忆已变化"):
+            run_turn([],self.store,model)
+        self.assertEqual(calls,["query","select"])
+
     def test_pages(self):
         for i in range(25):
             self.add(f"同名材料第{i}次",f"报告{i}")
         idx = Index(self.path)
+        from unittest.mock import Mock
+        idx.embed = Mock(wraps=idx.embed)
         seen = {r["id"] for r in idx.search("同名材料")}
         self.assertEqual(len(seen),10)
         self.assertFalse(seen.intersection(r["id"] for r in idx.search("同名材料",seen=seen)))
+        idx.embed.assert_called_once()
+        invalidate(self.path,list(seen))
+        self.assertFalse(seen.intersection(r["id"] for r in idx.search("同名材料")))
         self.assertEqual(idx.search("天气"),[])
 
     def test_near_duplicate(self):

@@ -68,6 +68,11 @@ class MemoryStore:
     def screenshot_evidence(self, memory_id):
         return read_screenshot_evidence(self.path, memory_id)
 
+    def live_versions(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute(f"SELECT id,title,detail FROM memories WHERE embedding_model=? AND {live(db)} ORDER BY id",
+                              (self.embedding_model,)).fetchall()
+
     def _rows(self):
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute(
@@ -149,8 +154,16 @@ def run_turn(prefix, store, model, *, on_memory=None):
     """
     saved_prefix = deepcopy(list(prefix))
 
+    versions = None
+    def check_versions():
+        if versions is not None and versions!=store.live_versions():
+            raise ValueError("本轮记忆已变化，已停止使用旧内容，请重新查询。")
+
     def call(stage, messages, payload):
-        return model(stage, deepcopy(messages), deepcopy(payload))
+        check_versions()
+        reply = model(stage, deepcopy(messages), deepcopy(payload))
+        check_versions()
+        return reply
 
     def finish(messages, result):
         return call("answer", messages, {
@@ -169,7 +182,10 @@ def run_turn(prefix, store, model, *, on_memory=None):
     else:
         if not isinstance(query, str) or not query.strip():
             raise ValueError("Query must be a nonempty string or null")
+        if isinstance(store,MemoryStore):
+            versions = store.live_versions()
         ranked = store.rank(query)
+        check_versions()
         total = len(ranked)
         cutoff = max(1, total // 2) if total else 0
         page_size = max(20, (total + 9) // 10)

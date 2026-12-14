@@ -97,10 +97,23 @@ class Index:
     def __init__(self, path):
         from ..memory_history import offline_embed
         self.embed = offline_embed
-        self.rows = entries(path)
+        self.path = path
+        self.last_query = None
+        self.refresh()
+
+    def refresh(self):
+        path = self.path
+        current = entries(path)
+        if getattr(self,"rows",None)==current:
+            return
+        previous = {r["id"]:r for r in getattr(self,"rows",())}
+        tokens = getattr(self,"tokens",{})
+        labels = getattr(self,"labels",{})
+        self.rows = current
+        self.last_query = None
         self.vectors = {}
         self.tokens = {}
-        self.labels = {row["id"]:tags(row) for row in self.rows}
+        self.labels = {}
         if self.rows:
             with closing(sqlite3.connect(path)) as db:
                 columns = {r[1] for r in db.execute("PRAGMA table_info(memories)")}
@@ -110,9 +123,15 @@ class Index:
                         "SELECT id,vector,title_vector FROM memories WHERE embedding_model=?",
                         ("offline-ngrams-v1",)) if k in active}
         for row in self.rows:
-            self.tokens[row["id"]] = grams(row["title"]), grams(row["detail"])
+            k = row["id"]
+            if previous.get(k)==row:
+                self.labels[k],self.tokens[k] = labels[k],tokens[k]
+            else:
+                self.labels[k] = tags(row)
+                self.tokens[k] = grams(row["title"]), grams(row["detail"])
 
     def search(self, query, *, seen=(), anchor=None, depth=2, limit=None, now=None):
+        self.refresh()
         now = time.time() if now is None else now
         query = normalize(query)
         if not query and anchor is None:
@@ -121,7 +140,15 @@ class Index:
         skip = set(seen)
         direct,matched = {},{}
         q = grams(query)
-        v = unit_vector(self.embed(query)) if query else ()
+        if anchor and not any(r["id"]==anchor for r in rows):
+            return []
+        if query and anchor is None:
+            if self.last_query!=(query,self.embed):
+                self.vector = unit_vector(self.embed(query))
+                self.last_query = query,self.embed
+            v = self.vector
+        else:
+            v = ()
         if anchor is None:
             explicit = explicit_tags(query,rows,self.labels)
             named = set()
@@ -169,6 +196,9 @@ class Index:
                     reason = "明确提及 "+matched[key]
                 ranked.append({**r,"relevance":round(score,4),"reason":reason,"hops":len(path)})
         top = max(10,min(50,ceil(len(rows)*.1))) if limit is None else max(1,min(50,limit))
+        if entries(self.path)!=self.rows:
+            self.refresh()
+            raise ValueError("检索期间记忆有变，请重新检索。")
         return sorted(ranked,key=lambda r:(-r["relevance"],-(r["created"] or 0),r["id"]))[:top]
 
 

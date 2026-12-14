@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import os
 import re
 import stat
+from datetime import datetime
 
 from ..desktop_operator import BLOCKED, PRIVATE
 from ..disk_space import root_path
@@ -37,7 +38,7 @@ def directory(root, exclusions):
             except (PermissionError,FileNotFoundError):
                 continue
             if stat.S_ISREG(info.st_mode):
-                found[entry.name] = (info.st_size,info.st_mtime_ns)
+                found[entry.name] = (info.st_size,info.st_mtime_ns,info.st_dev,info.st_ino,info.st_ctime_ns)
     return found
 
 
@@ -96,7 +97,8 @@ class Observation:
         front = next((exe[:-4] for exe,active,_ in rows if active),"")
         mode = next((k for k,v in MODES.items() if front in v),"其他" if front else "未知")
         self.modes[mode] += 1
-        lines = ["前台推断 · "+mode+"    本次会话采样次数 "+str(sum(self.modes.values())),
+        lines = ["采样时间 "+datetime.now().astimezone().isoformat(timespec="seconds")+" · 仅当前选定范围的快照",
+                 "前台推断 · "+mode+"    本次会话采样次数 "+str(sum(self.modes.values())),
                  " / ".join(f"{k} {n}" for k,n in self.modes.most_common())]
         lines.extend(f"{'●' if active else '○'} {exe}   x y 宽 高 {box}" for exe,active,box in rows)
         if folder:
@@ -104,6 +106,12 @@ class Observation:
             if old is None:
                 lines.append(f"建立目录基线 · {len(files)} 个文件")
             else:
+                added,removed = files.keys()-old.keys(),old.keys()-files.keys()
+                before = {old[k][2:4]:k for k in removed if len(old[k])>=4 and old[k][3]}
+                moves = [before[files[k][2:4]]+" → "+k for k in sorted(added)
+                         if len(files[k])>=4 and files[k][2:4] in before]
+                if moves:
+                    lines.append("疑似重命名（含在增减内） "+"、".join(moves[:12]))
                 for name,keys in (("新增",files.keys()-old.keys()),("移出",old.keys()-files.keys()),
                                   ("变化",{k for k in files.keys() & old.keys() if files[k]!=old[k]})):
                     lines.append(f"{name} {len(keys)}   "+"、".join(sorted(keys)[:12]))
