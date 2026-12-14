@@ -43,11 +43,17 @@ def validate_extension(data,catalog):
 
 
 def flow(state,catalog):
+    from .objectives import planned_joins
+    joins = planned_joins(state,state["queue"])
+    joins.update({row["id"]:row["sources"] for row in state["results"] if row.get("sources")})
     result = []
     steps = [(r["step"],r["status"]) for r in state["results"]]+[(s,"待处理") for s in state["queue"]]
     for i,(item,status) in enumerate(steps,1):
         tool = catalog.tools.get(item["tool"])
         dependency = f"引用 #{item['source']}" if item["source"] else "独立输入"
+        if i in joins:
+            ids = joins[i]
+            dependency = "汇合 "+"、".join(f"#{n}" for n in ids) if len(ids)<=3 else f"汇合 {len(ids)} 路"
         result.append((i,tool.title if tool else item["tool"],dependency,status))
     return result
 

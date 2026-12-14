@@ -132,6 +132,10 @@ class Adaptive(TestCase):
         from src.desk.objectives import local_evidence
         t = Session.create(self.db,self.catalog,JOIN_GOAL)
         t.plan(propose(t))
+        from src.desk.control import flow
+        from src.desk.dependencies import graph
+        self.assertEqual(flow(t.s,self.catalog)[-1][2],"汇合 #1、#2")
+        self.assertEqual(graph(t,t.s["queue"])[-1][0].after,(1,2))
         self.assertEqual([p["tool"] for p in without(t,0)],["page_tables"])
         for _ in range(2):
             t.record(Output("ok",receipt={"files":{"a":"b"}}))

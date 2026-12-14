@@ -2,7 +2,7 @@
 from argparse import ArgumentParser
 from hashlib import sha256
 from pathlib import Path
-from zipfile import ZipFile,ZIP_DEFLATED
+from zipfile import ZipFile,ZipInfo,ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("src/assistant/meter.py","src/assistant/__init__.py","src/assistant/runtime.py",
@@ -11,11 +11,17 @@ SOURCES = ("src/assistant/meter.py","src/assistant/__init__.py","src/assistant/r
 
 def package(path):
     with ZipFile(path,"x",ZIP_DEFLATED) as archive:
+        def write(name,data):
+            info = ZipInfo(name)  # Fixed epoch and platform metadata for reproducible handoff.
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info,data,compress_type=ZIP_DEFLATED)
+
         for name in SOURCES:
-            archive.writestr(name,(ROOT/name).read_bytes())
-        archive.writestr("check_planner.py",(ROOT/"scripts/check_planner.py").read_bytes())
-        archive.writestr("requirements.txt",(ROOT/"requirements-agentarts.txt").read_bytes())
-        archive.writestr("Dockerfile", """FROM python:3.12-slim
+            write(name,(ROOT/name).read_bytes())
+        write("check_planner.py",(ROOT/"scripts/check_planner.py").read_bytes())
+        write("requirements.txt",(ROOT/"requirements-agentarts.txt").read_bytes())
+        write("Dockerfile", """FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

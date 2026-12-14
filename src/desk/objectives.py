@@ -239,6 +239,26 @@ def describe(s):
     return "\n".join(lines)
 
 
+def planned_joins(s,items):
+    """Map pending result IDs to their expected parent IDs for preview and pruning."""
+    if not any(item["tool"]=="manifest" for item in items) and not s.get("repair_links"):
+        return {}
+    goals = parse(s)
+    links = {}
+    seen = match(goals,s["results"]) if goals and goals.joins else {}
+    for n,item in enumerate(items,len(s["results"])+1):
+        if goals and goals.joins:
+            for idx,node in enumerate(goals.nodes,1):
+                if node["tool"]==item["tool"] and not item["source"]:
+                    parents = goals.joins.get(idx)
+                    if parents and all(parent in seen for parent in parents):
+                        links[n] = [seen[parent] for parent in parents]
+                    seen[idx] = n
+        if items==s["queue"] and str(n) in s.get("repair_links",{}):
+            links[n] = s["repair_links"][str(n)]
+    return links
+
+
 def join_suggestion(s,item):
     """Bind to actual result IDs, including partial plans and replacement branches."""
     if item["tool"]!="manifest":

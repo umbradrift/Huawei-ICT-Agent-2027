@@ -276,15 +276,21 @@ class TaskCenter:
                 lines += ["", s["answer"], "证据编号  " + "、".join(map(str, s["refs"]))]
             if s["queue"]:
                 lines += ["", "待核对计划"]
-                for i, item in enumerate(s["queue"], 1):
+                from ..desk.objectives import planned_joins
+                joins = planned_joins(s,s["queue"])
+                for i, item in enumerate(s["queue"], len(s["results"])+1):
                     tool = self.catalog.tools.get(item["tool"])
                     source = f"  引用结果 {item['source']}" if item["source"] else ""
+                    if i in joins:
+                        source = "  汇合 "+"、".join(f"#{n}" for n in joins[i])
                     lines += [f"{i}. {tool.title if tool else item['tool']}  {item['args'] or ''}{source}", item["why"]]
             for row in reversed(s["results"]):
                 n = row["id"]
                 tool = self.catalog.tools.get(row["tool"])
                 lines += ["", f"#{n}  {tool.title if tool else row['tool']} · {RESULT.get(row['status'], row['status'])}",
                           row["fact"]]
+                if row.get("sources"):
+                    lines.append("汇合来源 "+"、".join(f"#{parent}" for parent in row["sources"]))
                 if n in self.active.private:
                     lines.append(self.active.private[n])
                 elif row["receipt"]:

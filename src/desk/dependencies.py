@@ -29,6 +29,8 @@ def graph(session, items):
     start = len(state["results"])+1
     strict = ordered(state)
     workers = max(1,min(4,state.get("workers",3)))
+    from .objectives import planned_joins
+    joins = planned_joins(state,items)
     waves = []
     for n,item in enumerate(items,start):
         tool = session.catalog.tools[item["tool"]]
@@ -40,6 +42,7 @@ def graph(session, items):
         after = {node.number for node in waves[-2]} if len(waves)>1 else set()
         if item["source"]:
             after.add(item["source"])
+        after.update(joins.get(n,()))
         waves[-1].append(Node(n,tool.key,item["source"],tuple(sorted(after)),len(waves),independent))
     return waves
 

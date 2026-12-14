@@ -1,0 +1,259 @@
+[
+  {
+    "request": {
+      "version": 1,
+      "state": {
+        "goal": "提取网页正文再生成校验清单",
+        "notes": [],
+        "hints": [],
+        "denied": [],
+        "error": "",
+        "query": "提取网页正文再生成校验清单",
+        "group": "",
+        "page": 0,
+        "groups": {
+          "system": "电脑诊断、网络、外设、进程与设置",
+          "apps": "窗口、应用、软件迁移与开发环境",
+          "files": "查找整理、空间、备份、下载与压缩",
+          "media": "文档、图像、OCR、音视频",
+          "game": "游戏手册、性能、MOD、存档与配置",
+          "work": "办公与学习、浏览器、桌面、剪贴板、通知与记忆"
+        },
+        "cards": [
+          {
+            "id": "manifest",
+            "name": "生成校验清单",
+            "group": "files",
+            "effect": "生成新副本"
+          },
+          {
+            "id": "page_text",
+            "name": "提取网页正文",
+            "group": "work",
+            "effect": "生成新副本"
+          },
+          {
+            "id": "browser",
+            "name": "网页操作与摘录",
+            "group": "work",
+            "effect": "转交专项助手"
+          },
+          {
+            "id": "download",
+            "name": "下载 HTTPS 文件",
+            "group": "files",
+            "effect": "联网"
+          },
+          {
+            "id": "installer",
+            "name": "检查安装包身份",
+            "group": "apps",
+            "effect": "只读"
+          },
+          {
+            "id": "page_links",
+            "name": "整理网页链接",
+            "group": "work",
+            "effect": "生成新副本"
+          },
+          {
+            "id": "page_tables",
+            "name": "提取网页表格",
+            "group": "work",
+            "effect": "生成新副本"
+          },
+          {
+            "id": "page_fields",
+            "name": "网页表单清单",
+            "group": "work",
+            "effect": "生成新副本"
+          }
+        ],
+        "more": true,
+        "manuals": [
+          {
+            "id": "manifest",
+            "name": "生成校验清单",
+            "effect": "生成新副本",
+            "input": "选择输入文件和输出目录",
+            "risk": "占用磁盘，副本可能含私人内容",
+            "args": {},
+            "output": "逐文件 SHA-256 和字节数",
+            "confirmation": "必须由用户在当前任务中确认",
+            "undo": "核对清单后移至撤回区",
+            "on_error": "保留已完成结果，询问用户或选择替代工具",
+            "limits": "本机处理 1–12 个输入，共计不超过 32 MiB。普通文件。"
+          },
+          {
+            "id": "page_text",
+            "name": "提取网页正文",
+            "effect": "生成新副本",
+            "input": "选择输入文件和输出目录",
+            "risk": "占用磁盘，副本可能含私人内容",
+            "args": {},
+            "output": "离线网页纯文本",
+            "confirmation": "必须由用户在当前任务中确认",
+            "undo": "核对清单后移至撤回区",
+            "on_error": "保留已完成结果，询问用户或选择替代工具",
+            "limits": "本机处理 1–12 个输入，共计不超过 32 MiB。.htm、.html。仅用户导出的 UTF-8 HTML，每份 2 MiB，静态解析，不访问链接。"
+          }
+        ],
+        "results": []
+      }
+    },
+    "response": {
+      "version": 1,
+      "decision": {
+        "action": "plan",
+        "steps": [
+          {
+            "tool": "page_text",
+            "args": {},
+            "source": 0,
+            "why": "读取本机选定的离线网页"
+          },
+          {
+            "tool": "manifest",
+            "args": {},
+            "source": 1,
+            "why": "核验上一步的文本副本"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "version": 2,
+      "state": {
+        "goal": "提取网页正文再生成校验清单",
+        "notes": [],
+        "hints": [],
+        "denied": [],
+        "error": "",
+        "query": "提取网页正文再生成校验清单",
+        "group": "",
+        "page": 0,
+        "groups": {
+          "system": "电脑诊断、网络、外设、进程与设置",
+          "apps": "窗口、应用、软件迁移与开发环境",
+          "files": "查找整理、空间、备份、下载与压缩",
+          "media": "文档、图像、OCR、音视频",
+          "game": "游戏手册、性能、MOD、存档与配置",
+          "work": "办公与学习、浏览器、桌面、剪贴板、通知与记忆"
+        },
+        "cards": [
+          {
+            "id": "manifest",
+            "name": "生成校验清单",
+            "group": "files",
+            "effect": "生成新副本"
+          },
+          {
+            "id": "page_text",
+            "name": "提取网页正文",
+            "group": "work",
+            "effect": "生成新副本"
+          },
+          {
+            "id": "browser",
+            "name": "网页操作与摘录",
+            "group": "work",
+            "effect": "转交专项助手"
+          },
+          {
+            "id": "download",
+            "name": "下载 HTTPS 文件",
+            "group": "files",
+            "effect": "联网"
+          },
+          {
+            "id": "installer",
+            "name": "检查安装包身份",
+            "group": "apps",
+            "effect": "只读"
+          },
+          {
+            "id": "page_links",
+            "name": "整理网页链接",
+            "group": "work",
+            "effect": "生成新副本"
+          },
+          {
+            "id": "page_tables",
+            "name": "提取网页表格",
+            "group": "work",
+            "effect": "生成新副本"
+          },
+          {
+            "id": "page_fields",
+            "name": "网页表单清单",
+            "group": "work",
+            "effect": "生成新副本"
+          }
+        ],
+        "more": true,
+        "manuals": [
+          {
+            "id": "manifest",
+            "name": "生成校验清单",
+            "effect": "生成新副本",
+            "input": "选择输入文件和输出目录",
+            "risk": "占用磁盘，副本可能含私人内容",
+            "args": {},
+            "output": "逐文件 SHA-256 和字节数",
+            "confirmation": "必须由用户在当前任务中确认",
+            "undo": "核对清单后移至撤回区",
+            "on_error": "保留已完成结果，询问用户或选择替代工具",
+            "limits": "本机处理 1–12 个输入，共计不超过 32 MiB。普通文件。"
+          },
+          {
+            "id": "page_text",
+            "name": "提取网页正文",
+            "effect": "生成新副本",
+            "input": "选择输入文件和输出目录",
+            "risk": "占用磁盘，副本可能含私人内容",
+            "args": {},
+            "output": "离线网页纯文本",
+            "confirmation": "必须由用户在当前任务中确认",
+            "undo": "核对清单后移至撤回区",
+            "on_error": "保留已完成结果，询问用户或选择替代工具",
+            "limits": "本机处理 1–12 个输入，共计不超过 32 MiB。.htm、.html。仅用户导出的 UTF-8 HTML，每份 2 MiB，静态解析，不访问链接。"
+          }
+        ],
+        "results": []
+      },
+      "layout": "G",
+      "revision": 1,
+      "call_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "response": {
+      "version": 2,
+      "decision": {
+        "action": "plan",
+        "steps": [
+          {
+            "tool": "page_text",
+            "args": {},
+            "source": 0,
+            "why": "读取本机选定的离线网页"
+          },
+          {
+            "tool": "manifest",
+            "args": {},
+            "source": 1,
+            "why": "核验上一步的文本副本"
+          }
+        ]
+      },
+      "revision": 1,
+      "call_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "usage": {
+        "input": null,
+        "hit": null,
+        "output": null,
+        "quality": "unknown"
+      }
+    }
+  }
+]

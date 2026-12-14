@@ -175,15 +175,12 @@ def without(session,index):
     count = len(s["results"])
     if not 0<=index<len(s["queue"]):
         raise ValueError("编号无效。")
-    from .objectives import parse
-    goals = parse(s)
-    drop_join = goals and goals.joins and s["queue"][index]["tool"] in {
-        p["tool"] for p in goals.nodes[:-1]}
+    from .objectives import planned_joins
+    joins = planned_joins(s,s["queue"])
     remaining,remap = [],{}
     for i,item in enumerate(deepcopy(s["queue"]),1):
         source = item["source"]
-        if (drop_join and item["tool"]=="manifest" or any(
-                n>count and n not in remap for n in s.get("repair_links",{}).get(str(i+count),[]))):
+        if any(n>count and n not in remap for n in joins.get(i+count,())):
             continue
         if i==index+1 or source>count and source not in remap:
             continue
