@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from ..screenshot_assistant import Endpoint, _NoRedirect
 from .tasks import PROMPT
+from . import meter
 
 VERSION = 1
 FIELDS = {"goal", "notes", "hints", "denied", "error", "query", "group", "page",
@@ -23,23 +24,35 @@ def envelope(state):
     for row in state["results"]:
         if set(row) != {"id", "tool", "status", "fact", "metrics", "at", "file_count"}:
             raise ValueError("结果只能包含规划摘要。")
-    if len(json.dumps(state, ensure_ascii=False).encode()) > 256*1024:
+    if len(meter.encode(state,"A").encode()) > 256*1024:
         raise ValueError("规划上下文过长，请拆分任务。")
     return {"version": VERSION, "state": state}
 
 
-def decide(payload, model=None):
-    if (not isinstance(payload, dict) or set(payload) != {"version", "state"}
-            or payload["version"] != VERSION):
+def decide(payload, model=None, *, local=False):
+    if type(payload)!=dict or type(payload.get("version"))!=int or payload["version"] not in (1,2):
         raise ValueError("规划协议版本不符。")
+    v2 = payload["version"]==2
+    if set(payload)!=({"version","state","revision","layout","call_id"} if v2 else {"version","state"}):
+        raise ValueError("规划协议字段不符。")
+    if v2 and (type(payload["revision"])!=int or payload["revision"]<0 or
+               payload["layout"] not in ("A","G") or type(payload["call_id"])!=str or
+               not re.fullmatch("[0-9a-f]{32}",payload["call_id"])):
+        raise ValueError("请求标识无效")
     state = envelope(payload["state"])["state"]
     endpoint = model or Endpoint.configured("ICT_CHAT")
     messages = [{"role": "system", "content": PROMPT},
-                {"role": "user", "content": json.dumps(state, ensure_ascii=False)}]
-    raw = endpoint.chat_text(messages).strip()
+                {"role": "user", "content": meter.encode(state,payload.get("layout","A"))}]
+    usage = meter.normalize(None)
+    from contextlib import nullcontext
+    with nullcontext() if local else meter.stage(None,"planner",payload.get("layout","A"),"server",usage):
+        raw = endpoint.chat_text(messages).strip()
     if raw.startswith(("~~~", "```")) and raw.endswith(raw[:3]):
         raw = raw.split("\n", 1)[-1][:-3].strip()
-    return {"version": VERSION, "decision": json.loads(raw)}
+    decision = json.loads(raw)
+    if v2:
+        return dict(version=2,decision=decision,revision=payload["revision"],call_id=payload["call_id"],usage=usage)
+    return {"version": VERSION, "decision": decision}
 
 
 def create_app(model=None):
@@ -55,10 +68,14 @@ def create_app(model=None):
                     and isinstance(payload["probe"], str)
                     and re.fullmatch("[a-f0-9]{32}", payload["probe"])):
                 return {"version": VERSION, "echo": payload["probe"]}
+            if (type(payload)==dict and set(payload)=={"version","probe"} and
+                    type(payload["version"])==int and payload["version"]==2 and
+                    type(payload["probe"])==str and re.fullmatch("[0-9a-f]{32}",payload["probe"])):
+                return dict(version=2,echo=payload["probe"],features=["usage","layout","revision"])
             return decide(payload, model)
         except Exception:
             # No provider exception, endpoint secrets or task content in the response.
-            return {"version": VERSION, "error": "planner_unavailable"}
+            return {"version": 2 if type(payload)==dict and payload.get("version")==2 else VERSION, "error": "planner_unavailable"}
 
     return app
 
@@ -113,7 +130,7 @@ class Runtime:
         except (ValueError, RecursionError):
             raise ValueError("AgentArts 未返回有效 JSON，请检查调用地址。") from None
         if (type(result) is not dict or type(result.get("version")) is not int
-                or result["version"] != VERSION):
+                or result["version"] != payload["version"]):
             raise ValueError("AgentArts 规划协议不匹配，请核对部署版本。")
         return result
 
@@ -123,6 +140,34 @@ class Runtime:
         if reply != {"version": VERSION, "echo": nonce}:
             raise ValueError("未收到匹配的运行时回执，请检查部署版本是否支持自检。")
         return f"AgentArts 规划服务协议 v{VERSION} 回执匹配。未调用模型或设备工具。"
+
+    def negotiate(self):
+        if getattr(self,"_negotiated",False):
+            return
+        nonce = uuid4().hex
+        result = self._request(uuid4().hex,dict(version=2,probe=nonce))
+        if result!=dict(version=2,echo=nonce,features=["usage","layout","revision"]):
+            raise ValueError("服务不支持 v2，请核对部署版本。")
+
+        object.__setattr__(self,"_negotiated",True)
+
+    def measured(self,session,state,revision,layout):
+        key = uuid4().hex
+        payload = dict(envelope(state),version=2,revision=revision,call_id=key,layout=layout)
+        with meter.attempt(self.model,"planner") as sample:
+            result = self._request(session,payload)
+            if (result.get("version")!=2 or set(result)!={"version","decision","usage","revision","call_id"} or
+                    result["call_id"]!=key or type(result["revision"])!=int or result["revision"]!=revision
+                    or type(result["decision"])!=dict):
+                raise ValueError("规划回复与任务不匹配")
+            u = result["usage"]
+            if type(u)!=dict or set(u)!={"input","output","hit","quality"}:
+                raise ValueError("计量格式错误")
+            raw = dict(prompt_tokens=u["input"],completion_tokens=u["output"],prompt_cache_hit_tokens=u["hit"])
+            if u!=meter.normalize(raw) and u!=meter.normalize({"prompt_tokens":-1}):
+                raise ValueError("计量数值不一致")
+            sample["usage"] = raw if u["quality"]!="invalid" else {"prompt_tokens":-1}
+            return result["decision"]
 
     def invoke(self, session, state):
         result = self._request(session, envelope(state))

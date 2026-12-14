@@ -308,6 +308,32 @@ class TaskCenter:
         if self.active is not None and old is not self.active and self.active.s["state"] in ("ask","ready","review","paused"):
             self.note()
 
+    def planner_call(self,session,mode,endpoint,data,role):
+        from . import meter
+        from .runtime import decide
+        import os
+        layout = os.getenv("ICT_PLANNER_LAYOUT","A")
+        if layout not in ("A","G"):
+            raise ValueError("未知规划布局")
+        rev = session.s["rev"]
+        with meter.stage(session.s["id"],role,layout,mode):
+            if mode=="agentarts":
+                if os.getenv("ICT_AGENTARTS_V2")=="1":
+                    endpoint.negotiate()
+                    result = endpoint.measured(session.s["id"],data,rev,layout)
+                else:
+                    with meter.stage(session.s["id"],role,"A",mode), meter.attempt(endpoint.model,role):
+                        result = endpoint.invoke(session.s["id"],data)
+            elif layout=="G":
+                from .runtime import envelope
+                payload = dict(envelope(data),version=2,revision=rev,call_id="0"*32,layout="G")
+                result = decide(payload,endpoint,local=True)["decision"]
+            else:
+                result = structured(endpoint,PROMPT,data)
+        if session.db.load(session.s["id"])["rev"]!=rev:
+            raise ValueError("任务已变化，请重新规划。")
+        return result
+
     def team(self):
         from ..desk.team import briefs,collaborate
         from .catalog import GROUPS
@@ -333,9 +359,7 @@ class TaskCenter:
                    f"{endpoint.base} · {endpoint.model} · {len(ids)} 次请求\n"+
                    json.dumps(requests,ensure_ascii=False,indent=2)):
             def invoke(data):
-                if mode=="agentarts":
-                    return endpoint.invoke(session.s["id"],data)
-                return structured(endpoint,PROMPT,data)
+                return self.planner_call(session,mode,endpoint,data,"team-"+data["group"])
             self.background(lambda:collaborate(session,requests,invoke,mode,self.stop.is_set,approved=True))
 
     def budget(self):
@@ -525,9 +549,7 @@ class TaskCenter:
                 if current != refs:
                     raise ValueError("引用的记忆已变更，请重新核对。")
                 mark_used(self.services.memory_path, session.s["hints"], session.s["id"])
-                if mode == "agentarts":
-                    return endpoint.invoke(session.s["id"], payload(data))
-                return structured(endpoint, PROMPT, payload(data))
+                return self.planner_call(session,mode,endpoint,payload(data),"planner")
             self.background(lambda: session.think(ask, self.stop.is_set, provider=mode), True)
 
     def vision(self, ctx):

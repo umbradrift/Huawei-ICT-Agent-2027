@@ -33,6 +33,7 @@ class Endpoint:
     base: str
     model: str
     key: str = field(repr=False)
+    purpose: str = field(default="model",compare=False)
 
     @classmethod
     def configured(cls, prefix):
@@ -55,9 +56,18 @@ class Endpoint:
             raise ValueError("模型端点须使用 HTTPS，回环地址可使用 HTTP。")
         if not key and not local:
             raise ValueError(f"请配置 {prefix}_API_KEY。")
-        return cls(base, model, key)
+        return cls(base, model, key, prefix if prefix in {"ICT_CHAT","ICT_VISION","ICT_SEARCH_AUDIT","ICT_BROWSER_AUDIT","ICT_EMBEDDING"} else "model")
 
     def post(self, route, **parameters):
+        from .assistant.meter import attempt
+        purpose = "embedding" if route=="/embeddings" else self.purpose
+        with attempt(self.model,purpose) as sample:
+            reply = self._post(route,**parameters)
+            if isinstance(reply,dict):
+                sample["usage"] = reply.get("usage")
+            return reply
+
+    def _post(self, route, **parameters):
         headers = {"Content-Type": "application/json"}
         if self.key:
             headers["Authorization"] = "Bearer " + self.key

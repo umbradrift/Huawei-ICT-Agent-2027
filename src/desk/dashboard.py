@@ -57,6 +57,7 @@ class Dashboard:
         extras = ttk.Frame(pad)
         extras.pack(fill="x",pady=(5,0))
         from . import brief
+        self.button(extras,"实际用量",self.usage)
         self.button(extras,"规划费用估算",self.estimate)
         self.button(extras,"今日简报",lambda:brief.show(self))
         self.button(extras,"环境感知",lambda:open_observer(self))
@@ -107,6 +108,26 @@ class Dashboard:
 
     def button(self,parent,title,fn):
         ttk.Button(parent,text=title,command=lambda:self.run(fn)).pack(side="left",padx=3)
+
+    def usage(self):
+        from ..assistant.meter import ledger
+        from tkinter import filedialog
+        rows = self.tasks.selection()
+        actions = ["本次启动汇总","所选任务的规划用量","导出匿名汇总","清空并暂停统计" if ledger.enabled else "重新启用统计"]
+        n = select_one(self.root,"用量与缓存",actions)
+        if n is None:
+            return
+        if n==3:
+            ledger.reset(not ledger.enabled)
+        elif n==2:
+            name = filedialog.asksaveasfilename(parent=self.root,defaultextension=".json")
+            if name:
+                with open(name,"x",encoding="utf8") as f:
+                    json.dump(ledger.summary(),f,ensure_ascii=False,indent=2)
+        else:
+            if n and not rows:
+                raise ValueError("请选择任务。")
+            confirm(self.root,actions[n],ledger.report(rows[0] if n else None))
 
     def estimate(self):
         rates = Form(self.root,"本次估算 · 均价为人民币元 / 次，不保存",[
