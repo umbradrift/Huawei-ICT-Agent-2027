@@ -40,9 +40,9 @@ class Meter(unittest.TestCase):
         self.assertEqual(json.loads(m.encode(data,"G")),data)
         rt=Runtime("https://example.invalid","dummy")
         model=Endpoint("local","secret","key")
-        reply=dict(choices=[dict(message=dict(content='{"action":"expand"}'))],usage=dict(prompt_tokens=10,prompt_cache_hit_tokens=7))
+        reply=dict(choices=[dict(message=dict(content='{"action":"ask","question":"确认"}'))],usage=dict(prompt_tokens=10,prompt_cache_hit_tokens=7))
         with patch.object(Endpoint,"_post",return_value=reply),patch.object(Runtime,"_request",side_effect=lambda s,p:decide(p,model)):
-            self.assertEqual(rt.measured("s",data,3,"G"),dict(action="expand"))
+            self.assertEqual(rt.measured("s",data,3,"G"),dict(action="ask",question="确认"))
         self.assertEqual(len(m.ledger.rows),1)
         self.assertIn("70.0%",m.ledger.report())
         with patch.object(Runtime,"_request",return_value=dict(version=2,revision=1,call_id="bad",usage={},decision={})):

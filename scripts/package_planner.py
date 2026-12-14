@@ -5,9 +5,8 @@ from pathlib import Path
 from zipfile import ZipFile,ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("src/assistant/meter.py","src/assistant/__init__.py","src/assistant/runtime.py","src/assistant/catalog.py",
-           "src/assistant/tasks.py","src/screenshot_assistant.py","src/game_capture.py",
-           "src/memory_workflow.py","src/memory_history.py","src/memory_selection.py")
+SOURCES = ("src/assistant/meter.py","src/assistant/__init__.py","src/assistant/runtime.py",
+           "src/assistant/protocol.py","src/model_endpoint.py")
 
 
 def package(path):

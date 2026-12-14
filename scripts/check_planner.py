@@ -35,6 +35,14 @@ async def check():
         expected = {"version": VERSION, "decision": {"action": "ask", "question": "请选择目录"}}
         if reply.status_code != 200 or reply.json() != expected or model.calls != 1:
             raise RuntimeError("Planner contract check failed")
+        probe = await client.post("/invocations",json=dict(version=2,probe=nonce))
+        if probe.json()!=dict(version=2,echo=nonce,features=["usage","layout","revision"]):
+            raise RuntimeError("v2 probe failed")
+        payload = dict(version=2,state=state,revision=3,layout="G",call_id=uuid4().hex)
+        reply = (await client.post("/invocations",json=payload)).json()
+        if (reply.get("call_id")!=payload["call_id"] or reply["revision"]!=3 or
+                reply["decision"]!=expected["decision"] or reply["usage"]["quality"]!="unknown" or model.calls!=2):
+            raise RuntimeError("v2 planner contract failed")
     print("AgentArts SDK health, probe and simulated planning passed (offline).")
 
 

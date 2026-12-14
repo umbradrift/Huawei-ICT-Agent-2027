@@ -8,8 +8,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 from uuid import uuid4
 
-from ..screenshot_assistant import Endpoint, _NoRedirect
-from .tasks import PROMPT
+from ..model_endpoint import Endpoint, _NoRedirect
+from .protocol import PROMPT, validate
 from . import meter
 
 VERSION = 1
@@ -51,6 +51,7 @@ def decide(payload, model=None, *, local=False):
         raw = raw.split("\n", 1)[-1][:-3].strip()
     decision = json.loads(raw)
     if v2:
+        validate(decision,state)
         return dict(version=2,decision=decision,revision=payload["revision"],call_id=payload["call_id"],usage=usage)
     return {"version": VERSION, "decision": decision}
 
@@ -88,7 +89,7 @@ class Runtime:
 
     @classmethod
     def configured(cls):
-        from ..screenshot_assistant import OVERRIDES
+        from ..model_endpoint import OVERRIDES
         if "AGENTARTS_RUNTIME" in OVERRIDES:
             return OVERRIDES["AGENTARTS_RUNTIME"]
         url = os.getenv("AGENTARTS_RUNTIME_ENDPOINT", "").strip()
@@ -160,6 +161,7 @@ class Runtime:
                     result["call_id"]!=key or type(result["revision"])!=int or result["revision"]!=revision
                     or type(result["decision"])!=dict):
                 raise ValueError("规划回复与任务不匹配")
+            validate(result["decision"],state)
             u = result["usage"]
             if type(u)!=dict or set(u)!={"input","output","hit","quality"}:
                 raise ValueError("计量格式错误")

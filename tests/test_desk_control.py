@@ -62,7 +62,9 @@ class Console(unittest.TestCase):
         target = self.root/"cloud.zip"
         package_planner.package(target)
         with ZipFile(target) as z:
-            self.assertNotIn("src/assistant/machine.py",z.namelist())
+            self.assertEqual({k for k in z.namelist() if k.startswith("src/")},{
+                "src/model_endpoint.py","src/assistant/__init__.py","src/assistant/runtime.py",
+                "src/assistant/protocol.py","src/assistant/meter.py"})
             z.extractall(self.root)
         subprocess.run([sys.executable,"-c","from src.assistant.runtime import decide"],cwd=self.root,check=True)
         with self.assertRaises(FileExistsError):
