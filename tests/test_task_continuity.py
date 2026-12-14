@@ -29,6 +29,43 @@ class Continuity(unittest.TestCase):
     def search(self):
         self.task.perform(Context(self.root, root=self.root))
 
+    def test_defer_branch_across_restart(self):
+        from src.desk.execution import retry_tail
+        from src.desk.dependencies import defer_blocked
+        self.task = Session.create(self.db,build(),"独立核对网页和文档")
+        items = [step("page_text"),step("doc_stats",source=1),
+                 step("word_layout"),step("manifest",source=3),step("manifest",source=1)]
+        self.task.plan(items,recipe=True)
+        self.task.perform(Context(self.root,inputs=(self.root/"missing.html",),destination=self.root))
+        t = self.reopen()
+        retry = retry_tail(t)
+        self.assertEqual([p["source"] for p in retry],[0,2,0,4,2])
+        self.assertEqual([p["source"] for p in defer_blocked(t,retry)],[0,2,0,4,4])
+        panel = Mock(active=t)
+        panel.require.return_value = t
+        with patch("src.assistant.panel.select_one",return_value=1),patch("src.assistant.panel.confirm",return_value=True):
+            TaskCenter.retry(panel)
+        self.assertEqual(len(t.s["results"]),1)
+        t.perform(Context(self.root,inputs=(self.file,),destination=self.root))
+        t = self.reopen()
+        t.perform(Context(self.root,destination=self.root))
+        self.assertEqual(t.s["results"][-1]["status"],"ok")
+        self.assertEqual(t.s["queue"][0]["tool"],"page_text")
+        html = self.root/"missing.html"
+        html.write_text("<p>ready</p>")
+        for i in range(3):
+            t.perform(Context(self.root,inputs=(html,) if not i else (),destination=self.root))
+        self.assertEqual([r["status"] for r in t.s["results"]],["failed"]+["ok"]*5)
+        self.assertEqual([r["step"]["source"] for r in t.s["results"]],[0,0,2,0,4,4])
+
+    def test_explicit_order_preserved(self):
+        from src.desk.execution import retry_tail
+        from src.desk.dependencies import defer_blocked
+        self.task = Session.create(self.db,build(),"先提取网页正文再统计字数")
+        self.task.plan([step("page_text"),step("doc_stats")])
+        self.task.record(Output("缺文件",status="missing"))
+        self.assertEqual(defer_blocked(self.task,retry_tail(self.task)),[])
+
     def test_retry_confirmation_and_rebase(self):
         self.task.plan([self.find, step("backup", source=1), step("restore", source=2),
                         step("archives", {"action":"pack"}, source=1)])

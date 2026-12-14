@@ -16,14 +16,18 @@ class Node:
     independent: bool
 
 
+def ordered(state):
+    return (bool(state.get("branch")) or
+              re.search(r"先.{0,100}(?:再|后|才)|然后|之后|再|完成后|才可|接着|依次|逐个|串行|不要并行|禁止并行",
+                        " ".join([state["goal"],*state["notes"]])))
+
+
 def graph(session, items):
     from .planning import READS
     state = session.s
     session.validate_plan(items,model=False,recipe=True)
     start = len(state["results"])+1
-    strict = (bool(state.get("branch")) or
-              re.search(r"先.{0,100}(?:再|后|才)|然后|之后|接着|依次|逐个|串行|不要并行|禁止并行",
-                        " ".join([state["goal"],*state["notes"]])))
+    strict = ordered(state)
     workers = max(1,min(4,state.get("workers",3)))
     waves = []
     for n,item in enumerate(items,start):
@@ -88,3 +92,33 @@ def ledger(session):
     elif s.get("retry_tail"):
         lines.append("可用「重试」恢复未完成的步骤，需再次确认。")
     return "\n".join(filter(None,lines)) or "尚无步骤，请先拆解目标。"
+
+def defer_blocked(session,items):
+    """Stable partition of a failed root and its descendants. Only return a reviewed draft."""
+    s = session.s
+    start = len(s["results"])+1
+    if (not items or ordered(s) or s.get("retry_rebased") or s.get("retry_ordered")
+            or not s["results"] or s["results"][-1]["status"] not in ("missing","failed")):
+        return []
+    if any(session.catalog.tools[item["tool"]].mode not in ("read","create") for item in items):
+        return []
+    blocked,ready = set(),[]
+    for number,item in enumerate(items,start):
+        if number==start or item["source"] in blocked:
+            blocked.add(number)
+        else:
+            ready.append(number)
+    if not ready:
+        return []
+    order = ready+sorted(blocked)
+    remap = {old:new for new,old in enumerate(order,start)}
+    draft = []
+    for number in order:
+        item = deepcopy(items[number-start])
+        item["source"] = remap.get(item["source"],item["source"])
+        draft.append(item)
+    try:
+        session.validate_plan(draft,model=False,recipe=True)
+    except ValueError:
+        return []
+    return draft

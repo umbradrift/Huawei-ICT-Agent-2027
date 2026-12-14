@@ -104,6 +104,7 @@ class Session:
         if "queue" in updates and kind not in ("pause", "resume"):
             updates.setdefault("retry_tail", [])
             updates.setdefault("retry_rebased", False)
+            updates.setdefault("retry_ordered", False)
         self.s = self.db.save({**self.s, **updates}, kind)
 
     def require(self, *states):
@@ -516,7 +517,7 @@ class Session:
         state = "paused" if pause or output.status == "stopped" else "review" if remaining else "ready"
         retry = s["queue"] if output.status in ("failed","missing","stopped") and not remaining else []
         self.change("result", state=state, results=s["results"]+[row], queue=remaining, denied=denied,
-                    retry_tail=retry if len(retry)>1 else [],
+                    retry_tail=retry if len(retry)>1 else [],retry_ordered=bool(s.get("branch")),
                     error=message, token="", pending="", staged=None, branch=s.get("branch",{}) if remaining and not alternate else {})
         self.private[n] = output.local
         if state=="ready" and s.get("recovery") and output.status in ("failed","missing"):

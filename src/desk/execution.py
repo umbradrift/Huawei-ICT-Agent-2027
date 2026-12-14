@@ -126,6 +126,8 @@ def run_segment(session, snapshot, ctx, name="", *, approved=False):
         current = ctx if not i else replace(ctx,inputs=(),identities={},hashes={},token="",
                                             text=name if item["tool"]=="named_copy" else "")
         session.perform(current)
+        if session.s["state"] in ("running","verify"):
+            break
         row = session.s["results"][-1]
         if row["status"] != "ok" or not row["receipt"].get("files"):
             break

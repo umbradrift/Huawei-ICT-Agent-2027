@@ -885,7 +885,16 @@ class TaskCenter:
             raise ValueError("已有待办或已达步数上限。")
         from ..desk.execution import retry_tail, preview
         if s.s.get("retry_tail"):
+            from ..desk.dependencies import defer_blocked
             retry = retry_tail(s)
+            alternative = defer_blocked(s,retry)
+            if alternative:
+                choice = select_one(self.window,"选择恢复顺序，所有步骤仍需重新核对",
+                                    ["保留原顺序","先做独立分支，将失败步骤和依赖它的步骤移到最后"])
+                if choice is None:
+                    return
+                if choice==1:
+                    retry = alternative
             if retry and confirm(self.window, "先确认失败步骤未产生需保留的部分结果，仅恢复待办", preview(s,retry)):
                 self.continuous.set(False)
                 s.change("retry", state="review", queue=retry, error="")
