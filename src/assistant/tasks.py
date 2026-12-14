@@ -406,6 +406,15 @@ class Session:
             from .meter import stage
             if tool.key=="cross_check":
                 ctx.scope,ctx.derived = self.s["id"],self.derived
+                ctx.previous = None
+                if ctx.reuse_result:
+                    n = ctx.reuse_result
+                    if type(n)!=int or not 1<=n<=len(self.s["results"]):
+                        raise ValueError("上版编号失效。")
+                    old = self.s["results"][n-1]
+                    if old["tool"]!="cross_check" or old["status"]!="ok" or not old["receipt"].get("files"):
+                        raise ValueError("上版记录不可用。")
+                    ctx.previous = old["receipt"]
             with stage(self.s["id"],tool.key):
                 result = self.catalog.execute(tool.key, item["args"], ctx)
         except Conflict:

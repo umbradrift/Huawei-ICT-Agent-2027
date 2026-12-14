@@ -523,7 +523,7 @@ class TaskCenter:
                 return
             args[k] = v
         source = 0
-        if tool.source in ("files", "convert", "restore", "screen"):
+        if key!="cross_check" and tool.source in ("files", "convert", "restore", "screen"):
             previous = [row for row in session.s["results"] if session.file_count(row)]
             options = [(r["id"], f"#{r['id']}  {r['fact']}") for r in previous]
             for i, prior in enumerate(session.s["queue"], len(session.s["results"])+1):
@@ -686,6 +686,19 @@ class TaskCenter:
                 return None
             ctx.window = rows[n][0]
             note.append(labels[n])
+        if tool.key=="cross_check":
+            previous = [r for r in self.active.s["results"] if r["tool"]=="cross_check"
+                        and r["status"]=="ok" and r["receipt"].get("files")]
+            if previous:
+                n = select_one(self.window,"如需复用，仍会检查四份当前输入与上版输出",["全部重新生成"]+
+                               [f"#{r['id']} · {r['receipt']['root']}" for r in previous])
+                if n is None:
+                    return None
+                if n:
+                    old = previous[n-1]
+                    ctx.reuse_result = old["id"]
+                    note.append(f"复读 #{old['id']} 的四个副本，核验一致才复用表格。原目录保留。"+
+                                old["receipt"]["root"])
         if tool.key=="key_align":
             values = Form(self.window,"按所选文件顺序，键列名称可不同",[
                 ("left","左表键列名，如学号","",1),("right","右表键列名，如编号","",1)]).result

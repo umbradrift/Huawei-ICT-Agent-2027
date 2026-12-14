@@ -137,6 +137,7 @@ class Context:
     preview: bytes = b""
     identities: dict = field(default_factory=dict)
     hashes: dict = field(default_factory=dict)
+    reuse_result: int = 0
 
     def verify(self, path, info, digest):
         from ..file_agent import _identity

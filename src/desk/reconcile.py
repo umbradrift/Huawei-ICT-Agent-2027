@@ -61,7 +61,7 @@ def prepare(ctx,docs):
     for label,(name,data) in docs.items():
         ctx.check()
         notice = label=="通知1"
-        nodes.append(Node(label,"text" if notice else "table",version=digest(data)))
+        nodes.append(Node(label,"text" if notice else "table",version=Path(name).suffix.lower()+":"+digest(data)))
         manifest[label] = dict(name=name,sha256=digest(data))
         if notice:
             text = read_text(name,data).strip()
@@ -93,15 +93,26 @@ def prepare(ctx,docs):
               Node("分组","table",(("明细","table"),),"count-v1","分组.xlsx"),
               Node("简报","text",(("分组","table"),("通知1","text")),"brief-v1","简报.txt")]
     versions = compile_plan(nodes,["简报","明细","分组"])
-    detail = workbook([header+["来源编号"]]+[list(r)+["、".join(sorted(ids))] for r,ids in rows.items()])
+    prior,old = {},{}
+    if getattr(ctx,"previous",None):
+        prior,old = verify_receipt(ctx.previous)
+    ctx.check()
     counts = Counter(r[0] for r in rows)
-    summary = workbook([["组别","数量"],*sorted(counts.items())])
+    reused = []
+    def derive(node,build):
+        name = node+".xlsx"
+        if prior.get(node)==versions[node]:
+            reused.append(node)
+            return old[name]
+        return workbook(build())
+    detail = derive("明细",lambda:[header+["来源编号"]]+[list(r)+["、".join(sorted(ids))] for r,ids in rows.items()])
+    summary = derive("分组",lambda:[["组别","数量"],*sorted(counts.items())])
     verify(detail,summary,rows)
     total = sum(x.get("rows",0) for x in manifest.values())
     brief = (f"三份表共 {total} 行，按去除首尾空格后的整行去重，保留 {len(rows)} 行。"
              f"按首列分为 {len(counts)} 组。\n请人工核对分组含义、同名记录和以下通知要求。\n\n{text}")
     files = {"明细.xlsx":detail,"分组.xlsx":summary,"简报.txt":brief.encode()}
-    evidence = dict(inputs=manifest,versions=versions,outputs={k:digest(v) for k,v in files.items()})
+    evidence = dict(inputs=manifest,versions=versions,reused=reused,outputs={k:digest(v) for k,v in files.items()})
     files["来源清单.json"] = json.dumps(evidence,ensure_ascii=False,indent=2).encode()
     return files,rows
 
@@ -122,6 +133,7 @@ def verify_receipt(receipt):
     if any(not ids<={"网页1","数据1","数据2"} for ids in raw.values()):
         raise ValueError("行来源未知")
     verify(files["明细.xlsx"],files["分组.xlsx"],raw)
+    return metadata["versions"],files
 
 
 def run(ctx):
@@ -141,6 +153,11 @@ def run(ctx):
             result.status = "unconfirmed"
             result.fact = "已生成副本，复核未通过，请检查文件后再继续。"
             return result
-        result.metrics["rows"] = len(rows)
+        reused = json.loads(files["来源清单.json"])["reused"]
+        result.metrics.update(rows=len(rows),reused=len(reused))
+        if reused:
+            result.fact += " 已核验并沿用上版的"+"、".join(reused)+"。"
+        elif getattr(ctx,"previous",None):
+            result.fact += " 输入版本不同，已重新生成表格。"
         result.fact += f" 去重后 {len(rows)} 行。请人工核对简报和通知要求。"
     return result

@@ -21,7 +21,7 @@ def fingerprint(session,ctx):
     files = {Path(p).absolute():_identity(Path(p).stat()) for p in ctx.inputs}
     fields = (str(session.db.path.absolute()),state["id"],state["rev"],state["goal"],
               state["queue"][0],directory(ctx.root),directory(ctx.destination),
-              list(files.items()),ctx.text,ctx.window,ctx.binding,id(ctx.vision),
+              list(files.items()),ctx.reuse_result,ctx.text,ctx.window,ctx.binding,id(ctx.vision),
               sha256(ctx.preview).hexdigest())
     return sha256(json.dumps(fields,sort_keys=True,default=str).encode()).digest(),files
 

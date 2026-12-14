@@ -43,6 +43,27 @@ class CrossCheck(TestCase):
         with self.assertRaises((OSError,ValueError)):
             sources(self.ctx)
 
+    def test_reuse_after_reopening(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        self.s.plan([step("cross_check")])
+        self.s.perform(self.ctx)
+        path = self.root/"notice.txt"
+        path.write_text("请重新核对",encoding="utf8")
+        s = Session(self.s.db,build(),self.s.db.load(self.s.s["id"]))
+        s.plan([step("cross_check")])
+        with patch("src.desk.reconcile.workbook",side_effect=AssertionError):
+            s.perform(replace(self.ctx,reuse_result=1))
+        old,new = s.s["results"]
+        self.assertEqual(new["metrics"]["reused"],2)
+        for filename in ["明细.xlsx","分组.xlsx"]:
+            self.assertEqual(old["receipt"]["files"][filename],new["receipt"]["files"][filename])
+        self.assertNotEqual(old["receipt"]["files"]["简报.txt"],new["receipt"]["files"]["简报.txt"])
+        (self.root/"a/t.csv").write_text("组,名\n1,新",encoding="utf8")
+        s.plan([step("cross_check")])
+        s.perform(replace(self.ctx,reuse_result=1))
+        self.assertEqual(s.s["results"][-1]["metrics"]["reused"],0)
+
     def interrupted(self):
         from unittest.mock import patch
         self.s.plan([step("cross_check")])
