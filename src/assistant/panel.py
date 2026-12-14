@@ -239,6 +239,9 @@ class TaskCenter:
                             f"  ·  引用 {len(s['hints'])} 条记忆  ·  规划请求 {s.get('decisions',0)} 次")
             from ..desk.flows import progress
             lines = [s["goal"], *s["notes"],progress(s)]
+            cache = self.active.derived.stats()
+            if cache["entries"] or cache["saved"] or cache["bypassed"]:
+                lines.append(f"本任务表格解析复用 {cache['saved']} 次，当前 {cache['bytes']} 字节，峰值 {cache['peak']} 字节，过期 {cache['expired']}，超限跳过 {cache['bypassed']}。")
             from ..desk.objectives import describe
             if report := describe(s):
                 lines += ["", report]

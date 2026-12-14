@@ -96,6 +96,35 @@ class CrossCheck(TestCase):
             with self.assertRaises(ValueError):
                 compile_plan(nodes)
 
+    def test_quotas(self):
+        from unittest.mock import patch
+        cache = Derived(limit=1,capacity=3,ttl=10)
+        with patch("src.desk.derived.monotonic",return_value=1):
+            cache.get("p",1,lambda:b"123")
+            cache.get("p",2,lambda:b"23")
+            cache.get("p",3,lambda:b"1234")
+        with patch("src.desk.derived.monotonic",return_value=12):
+            self.assertEqual(cache.get("p",2,lambda:b"4"),b"4")
+        self.assertEqual(cache.stats(),dict(entries=1,bytes=1,peak=3,expired=1,saved=0,bypassed=1,evictions=1))
+
+    def test_waiter_can_exit(self):
+        from threading import Event
+        started,finish = Event(),Event()
+        cache = Derived()
+        def compute():
+            started.set()
+            finish.wait(3)
+            return b"ok"
+        with ThreadPoolExecutor(2) as pool:
+            leader = pool.submit(cache.get,"p","k",compute)
+            self.assertTrue(started.wait(1))
+            try:
+                with self.assertRaises(TimeoutError):
+                    cache.get("p","k",compute,timeout=.01)
+            finally:
+                finish.set()
+            self.assertEqual(leader.result(),b"ok")
+
     def test_merge_and_revoke(self):
         cache = Derived()
         fn = Mock(return_value=b"ok")
