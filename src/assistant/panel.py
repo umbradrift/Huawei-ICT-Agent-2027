@@ -703,6 +703,9 @@ class TaskCenter:
                        (self.catalog.tools[p["tool"]] for p in batch)]
             notice += "\n\n"+preview(self.active,batch)+"\n"+"\n".join(details)
             notice += "\n只允许本次列出的副本链，共用输出目录。失败或变更将停止，已写副本保留。"
+        from .approval import Approval
+        if not batch and source!="clip":
+            ctx.approval = Approval(self.active,ctx)
         if not confirm(self.window, "批准本次副本链" if batch else "只批准当前步骤", notice):
             return None
         if source == "clip":
@@ -736,10 +739,16 @@ class TaskCenter:
                     "将重新读取备份核对完整性。请确认备份覆盖准备整理的文件；如有遗漏请取消。\n"+
                     "\n".join(str(r["receipt"].get("root","")) for r in session.s["results"] if r["tool"]=="backup")):
                 return
+        revision = session.s["rev"]
         ctx = self.context(item, tool)
+        if session is not self.active or session.s["rev"]!=revision:
+            raise ValueError("任务已经变化，请重新核对。")
         if not ctx:
             return
+        from .approval import Approval
+        approval = getattr(ctx,"approval",None) or Approval(session,ctx)
         if tool.mode == "panel":
+            approval.consume(session,ctx)
             goal = "\n".join([session.s["goal"], *session.s["notes"]])
             if item["source"]:
                 from ..companion.workflows import read_draft, present
@@ -753,6 +762,7 @@ class TaskCenter:
                 planning.handoff(panel,session,self.render)
             return
         def perform():
+            approval.consume(session,ctx)
             session.perform(ctx)
             if tool.key == "clipboard" and session.s["results"][-1]["status"] == "ok":
                 self.clips = [session.private[len(session.s["results"])], *self.clips][:20]

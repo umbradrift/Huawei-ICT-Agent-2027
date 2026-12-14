@@ -21,6 +21,25 @@ class MainTasks(unittest.TestCase):
         self.s = Session.create(self.journal, self.catalog, "查找实验报告再备份")
         self.ctx = Context(self.root, root=self.root)
 
+    def test_approval_replacement_and_reuse(self):
+        from src.assistant.approval import Approval
+        self.s.plan([step("find", {"keyword":"x"})])
+        f = self.root/"sample"
+        f.write_bytes(b"a")
+        self.ctx.inputs = (f,)
+        ticket = Approval(self.s,self.ctx)
+        f.write_bytes(b"ab")
+        with self.assertRaises(ValueError):
+            ticket.consume(self.s,self.ctx)
+        ticket = Approval(self.s,self.ctx)
+        ticket.consume(self.s,self.ctx)
+        with self.assertRaises(ValueError):
+            ticket.consume(self.s,self.ctx)
+        ticket = Approval(self.s,self.ctx)
+        self.reload().reject()
+        with self.assertRaises(ValueError):
+            ticket.consume(self.s,self.ctx)
+
     def reload(self):
         db = Journal(self.journal.path)
         return Session(db, self.catalog, db.load(self.s.s["id"]))

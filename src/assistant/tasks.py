@@ -389,7 +389,13 @@ class Session:
                     raise ValueError("请按目标选择同名文档。")
                 if ("两份" in goal or "2份" in goal) and len(ctx.inputs) != 2:
                     raise ValueError("本次请只选择两份文档。")
-            result = self.catalog.execute(tool.key, item["args"], ctx)
+            ctx.check()
+            current = self.db.load(self.s["id"])
+            if current["rev"]!=self.s["rev"] or current["token"]!=token:
+                raise Conflict("任务已变更。")
+            from .meter import stage
+            with stage(self.s["id"],tool.key):
+                result = self.catalog.execute(tool.key, item["args"], ctx)
         except InterruptedError:
             result = Output("已停止，必要时核对本机输出。", status="stopped")
         except Exception as exc:
@@ -438,6 +444,8 @@ class Session:
         n = len(s["results"])+1
         row = dict(id=n, step=item, tool=item["tool"], fact=output.fact[:1200], metrics=output.metrics,
                    status=output.status, receipt=output.receipt, at=datetime.now(timezone.utc).isoformat())
+        if s.get("token"):
+            row["attempt"] = s["token"]
         if elapsed is not None:
             row["elapsed_ms"] = elapsed
         remaining = s["queue"][1:] if output.status in COMPLETE else []
