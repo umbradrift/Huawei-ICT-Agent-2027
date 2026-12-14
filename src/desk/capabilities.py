@@ -6,7 +6,7 @@ from ..assistant.catalog import INPUTS,MODES
 from ..assistant.exchange import CARDS,OUTPUT_TYPE
 
 DEPENDS = {
-    **dict.fromkeys("cross_check sheet_clean sheet_join sheet_diff sheet_summary page_tables".split(),("openpyxl",)),
+    **dict.fromkeys("key_align cross_check sheet_clean sheet_join sheet_diff sheet_summary page_tables".split(),("openpyxl",)),
     **dict.fromkeys("slides_build slides_style".split(),("pptx",)),
     **dict.fromkeys("photo_grid photo_clean images".split(),("PIL",)),
     **dict.fromkeys("pdf_split pdf_rotate pdf_audit".split(),("pypdf",)),

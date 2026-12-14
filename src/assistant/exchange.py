@@ -18,6 +18,7 @@ WEB = {".html",".htm"}
 PDF = {".pdf"}
 # The first phrase doubles as an unambiguous local planning cue.
 CARDS = {
+    "key_align":("按键对齐","两表对齐 按列匹配","左右列并列显示，标注缺失与差异",TABLE),
     "cross_check":("多源核对","多表与网页核对","明细、分组、简报与来源清单",TABLE|WEB|{".txt"}),
     "word_layout":("报告自动排版","Word排版 文档加目录","Word 课程报告、目录和页码",office.DOCS),
     "sheet_clean":("清洗表格","表格去重 清洗Excel","清洗结果和统计图表",TABLE),
@@ -328,6 +329,9 @@ def transform(ctx,key,docs):
 
 
 def run(ctx,key):
+    if key=="key_align":
+        from ..desk.alignment import align
+        return align(ctx)
     if key=="cross_check":
         from ..desk.reconcile import run as reconcile
         return reconcile(ctx)
@@ -350,12 +354,15 @@ def register(catalog):
             help_text += "仅用户导出的 UTF-8 HTML，每份 2 MiB，静态解析，不访问链接。"
         if allowed==TABLE:
             help_text += "仅活动工作表或 CSV，公式需先另存为值。"
+        if key=="key_align":
+            help_text = "按左右顺序选两份 CSV/XLSX 共 32 MiB。活动表须无公式，键列去除首尾空格后按文本精确匹配。仅比较同名非键字段。"
         catalog.add(Tool(key,"files" if not allowed else "work",title,aliases,
                          "read" if read else "create","files" if read else "convert",detail,help=help_text),
                     lambda ctx,k=key:run(ctx,k))
 
 
 OUTPUT_TYPE = {
+    "key_align":".xlsx",
     "webdesk":".txt",
     "word_layout":".docx","sheet_join":".xlsx","sheet_clean":".xlsx","sheet_summary":".xlsx",
     "sheet_diff":".xlsx","page_tables":".xlsx","slides_build":".pptx","slides_style":".pptx",

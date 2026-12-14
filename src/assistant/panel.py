@@ -668,6 +668,15 @@ class TaskCenter:
                 return None
             ctx.window = rows[n][0]
             note.append(labels[n])
+        if tool.key=="key_align":
+            values = Form(self.window,"按所选文件顺序，键列名称可不同",[
+                ("left","左表键列名，如学号","",1),("right","右表键列名，如编号","",1)]).result
+            if not values:
+                return None
+            ctx.text = (values["left"].strip(),values["right"].strip() or values["left"].strip())
+            if not ctx.text[0]:
+                raise ValueError("请填写左表键列名。")
+            note.append("左表键列 "+ctx.text[0]+"，右表键列 "+ctx.text[1])
         if tool.key in ("named_copy", "checked_zip"):
             label = "必交类别或名称关键词，空格分隔，例如 报告 源码 截图" if tool.key == "checked_zip" else (
                 "学号" if item["args"]["rule"] == "学号" else "新文件名（不含扩展名）")

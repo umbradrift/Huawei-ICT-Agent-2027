@@ -42,6 +42,28 @@ class Exchange(unittest.TestCase):
             return out.local
         return verified_files(out.receipt)
 
+    def test_align(self):
+        from src.assistant.exchange import table
+        folder = self.root/"new"
+        folder.mkdir()
+        right = self.file("new/旧.csv","值,编号\n=SUM(1),003\n三,001")
+        ctx = Context(self.root,inputs=(self.a,right),destination=self.root,
+                      text=("学号","编号"),token=uuid4().hex)
+        result = self.catalog.execute("key_align",{},ctx)
+        self.assertEqual(result.metrics["conflicts"],1)
+        self.assertEqual(result.metrics["matched"],1)
+        out, = verified_files(result.receipt)
+        rows = table(out.name,out.read_bytes())
+        self.assertEqual([r[:3] for r in rows[1:]],
+                         [("001","两表","值"),("002","仅左",""),("003","仅右","")])
+        self.assertEqual(rows[-1][-2],"=SUM(1)")
+        right.write_text("值,编号\n1,001\n2,001",encoding="utf8")
+        conflict = self.catalog.execute("key_align",{},ctx)
+        self.assertEqual(conflict.status,"missing")
+        self.assertFalse(conflict.receipt)
+        ctx.text = ("不存在","编号")
+        self.assertIn("缺少列",self.catalog.execute("key_align",{},ctx).local)
+
     def test_office(self):
         from docx import Document
         doc, = self.tool("word_layout",self.doc)
