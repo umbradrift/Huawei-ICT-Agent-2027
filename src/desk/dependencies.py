@@ -86,6 +86,8 @@ def ledger(session):
         tool = session.catalog.tools[row["tool"]]
         files = len(row.get("receipt",{}).get("files",{}))
         evidence = f" · 已记录 {files} 份文件指纹" if files else ""
+        if row.get("sources"):
+            evidence += " · 来自 "+"、".join(f"#{n}" for n in row["sources"])
         lines.append(f"#{row['id']} {tool.title} · {row['status']}{evidence}")
     if s["queue"]:
         lines.append(report(session,s["queue"]))
@@ -127,3 +129,60 @@ def defer_blocked(session,items):
     except ValueError:
         return []
     return draft
+
+
+def join_inputs(session, item, sources, *, verify=False):
+    """Bind whole outputs in the chosen order. No candidate paths or external grants."""
+    from pathlib import Path
+    from ..assistant.outputs import verified_files, safe_name
+    from ..assistant.exchange import CARDS
+    key = item["tool"]
+    if (item["source"] or key not in set(CARDS) | {"checked_zip"}
+            or type(sources)!=tuple or not 2<=len(sources)<=40
+            or any(type(n)!=int or not 1<=n<=len(session.s["results"]) for n in sources)
+            or len(set(sources))!=len(sources)):
+        raise ValueError("请选择至少两个不同的已完成结果。")
+    allowed = CARDS[key][-1] if key in CARDS else None
+    names, hashes = set(), {}
+    for n in sources:
+        row = session.s["results"][n-1]
+        receipt = row["receipt"]
+        if row["status"]!="ok" or not receipt.get("files"):
+            raise ValueError(f"结果 #{n} 已失效或没有副本。")
+        root = Path(receipt["root"])
+        for name,digest in receipt["files"].items():
+            path = root / safe_name(name)
+            if allowed and path.suffix.lower() not in allowed:
+                raise ValueError(f"结果 #{n} 文件格式不匹配。")
+            if path.name.casefold() in names:
+                raise ValueError("多路输入存在同名文件，请分别处理。")
+            names.add(path.name.casefold())
+            hashes[path] = digest
+        if verify:
+            verified_files(receipt)
+    return hashes
+
+
+def recovery_draft(session):
+    """Preserve independent work when substituting a failed step. Never replace a required producer with a panel."""
+    from .planning import ALTERNATIVES
+    from .execution import retry_tail
+    from ..assistant.tasks import step
+    s = session.s
+    if ordered(s) or s.get("retry_ordered") or s.get("retry_rebased"):
+        return []
+    try:
+        tail = retry_tail(session)
+        failed = s["results"][-1]["tool"]
+        if sum(r["tool"]==failed and r["status"] in ("failed","missing") for r in s["results"])>1:
+            return []
+        key = ALTERNATIVES.get(s["results"][-1]["tool"])
+        if (not key or key in s["denied"] or key not in session.catalog.tools
+                or any(r["tool"]==key for r in s["results"])
+                or any(p["tool"]==key or p["source"]==len(s["results"])+1 for p in tail[1:])):
+            return defer_blocked(session,tail)
+        draft = [step(key,why="失败后的替代方案，请重新核对。"),*tail[1:]]
+        session.validate_plan(draft,model=False,recipe=True)
+        return draft
+    except ValueError:
+        return []

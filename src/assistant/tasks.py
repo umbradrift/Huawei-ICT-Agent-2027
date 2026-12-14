@@ -344,7 +344,7 @@ class Session:
         self.change("cancel" if cancelled else "complete", state="cancelled" if cancelled else "done",
                     queue=[], question="", answer="任务已取消，保留已有结果。" if cancelled else "用户结束了任务。")
 
-    def claim(self, destination=None):
+    def claim(self, destination=None, sources=()):
         self.require("review")
         tool = self.validate(self.s["queue"][0])
         token = uuid4().hex
@@ -352,7 +352,7 @@ class Session:
         if destination:
             from .outputs import output_dir
             pending = "本次预定输出位置  " + str(output_dir(destination, token))
-        self.change("claim", state="running", token=token, pending=pending, staged=None)
+        self.change("claim", state="running", token=token, pending=pending, staged=None, input_ids=list(sources))
         return tool
 
     def perform(self, ctx):
@@ -364,7 +364,10 @@ class Session:
             raise ValueError("请使用专项交接。")
         ctx.check()
         with _guard:
-            self.claim(ctx.destination)
+            if ctx.sources:
+                from ..desk.dependencies import join_inputs
+                join_inputs(self,item,ctx.sources)
+            self.claim(ctx.destination,ctx.sources)
             token = self.s["token"]
             _active.add(token)
         try:
@@ -384,7 +387,11 @@ class Session:
         ctx.before_write = checkpoint if tool.mode=="create" else None
         started = monotonic()
         try:
-            if item["source"]:
+            if ctx.sources:
+                from ..desk.dependencies import join_inputs
+                ctx.hashes = join_inputs(self,item,ctx.sources,verify=True)
+                ctx.inputs = tuple(ctx.hashes)
+            elif item["source"]:
                 from .outputs import verified_files
                 receipt = self.s["results"][item["source"]-1]["receipt"]
                 if receipt.get("files"):
@@ -496,6 +503,8 @@ class Session:
         n = len(s["results"])+1
         row = dict(id=n, step=item, tool=item["tool"], fact=output.fact[:1200], metrics=output.metrics,
                    status=output.status, receipt=output.receipt, at=datetime.now(timezone.utc).isoformat())
+        if s.get("input_ids"):
+            row["sources"] = s["input_ids"]
         if s.get("token"):
             row["attempt"] = s["token"]
         if elapsed is not None:
@@ -521,17 +530,14 @@ class Session:
         retry = s["queue"] if (empty_search or output.status in ("failed","missing","stopped")) and not remaining else []
         self.change("result", state=state, results=s["results"]+[row], queue=remaining, denied=denied,
                     retry_tail=retry if len(retry)>1 else [],retry_ordered=bool(s.get("branch")),
-                    error=message, token="", pending="", staged=None, branch=s.get("branch",{}) if remaining and not alternate else {})
+                    error=message, token="", pending="", staged=None, input_ids=[], branch=s.get("branch",{}) if remaining and not alternate else {})
         self.private[n] = output.local
-        if state=="ready" and s.get("recovery") and output.status in ("failed","missing"):
-            from ..desk.planning import ALTERNATIVES
-            key = ALTERNATIVES.get(item["tool"])
-            if key and key in self.catalog.tools and key not in denied and n<40 and not any(
-                    previous["tool"]==key for previous in self.s["results"]):
-                from ..desk.intent import arrange
-                alternative = arrange(self,[step(key,why="上一步失败或证据不足，替代路径需重新核对。")])
-                if alternative:
-                    self.plan(alternative)
+        if (state=="ready" and s.get("recovery") and not s.get("branch")
+                and not row.get("sources") and (empty_search or output.status in ("failed","missing"))):
+            from ..desk.dependencies import recovery_draft
+            draft = recovery_draft(self)
+            if draft:
+                self.plan(draft,recipe=True)
         if output.candidates:
             self.candidates[n] = output.candidates
 

@@ -651,7 +651,20 @@ class TaskCenter:
                 ctx.inputs = tuple(options[i-1][0] for i in ids)
                 note.extend(map(str, ctx.inputs))
         elif source in ("files", "convert", "restore", "screen"):
-            paths = filedialog.askopenfilenames(parent=self.window, title="选择本次输入文件")
+            from .exchange import CARDS
+            rows = [r for r in self.active.s["results"] if r["status"]=="ok" and r["receipt"].get("files")]
+            if not batch and len(rows)>=2 and tool.key in set(CARDS) | {"checked_zip"}:
+                raw = simpledialog.askstring("多路输入","按顺序填写结果编号，用空格分隔。留空手选文件。\n"+
+                    "\n".join(f"#{r['id']} {r['tool']} · {len(r['receipt']['files'])} 份" for r in rows),parent=self.window)
+                if raw is None:
+                    return None
+                if raw.strip():
+                    from ..desk.dependencies import join_inputs
+                    ctx.sources = tuple(map(int,raw.split()))
+                    note.append("汇合结果 "+str(ctx.sources))
+                    paths = list(map(str,join_inputs(self.active,item,ctx.sources)))
+            if not ctx.sources:
+                paths = filedialog.askopenfilenames(parent=self.window, title="选择本次输入文件")
             if not paths:
                 return None
             ctx.inputs = tuple(map(Path, paths))

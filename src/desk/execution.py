@@ -151,7 +151,7 @@ def undo_plan(session, first):
     rows = session.s["results"]
     chosen = set()
     for row in rows:
-        if row["id"] == first or row["step"]["source"] in chosen:
+        if row["id"] == first or row["step"]["source"] in chosen or chosen.intersection(row.get("sources",())):
             chosen.add(row["id"])
     ordered = [r for r in reversed(rows) if r["id"] in chosen and r["status"] == "ok"
                and r["receipt"].get("files")]
