@@ -112,8 +112,10 @@ $env:AGENTARTS_TOKYO_WORKFLOW_STYLE = "direct"                  # 如接口要�
 | 离线演练（`src.desk.rehearsal`） | **已通过（7/7）** | 查找备份还原、空结果、备份变更、用户拒绝、中断并发、模拟规划协议、多路交付重建全部通过 |
 | 真实官方 SDK + 单元测试 | **已通过（12/12，0 跳过）** | 隔离环境安装 `agentarts-sdk==0.1.13`，解压 `planner.zip` 实跑 `check_planner.py` 及 `test_sdk_in_process` 全部通过 |
 | Docker 镜像构建与 SWR 推送 | **已实测通过** | 在 WSL Ubuntu (Docker 29.1.3，关闭 OCI 媒体类型) 构建 `x86_64` 镜像并通过本地容器 `/ping` + v2 探测，已推送至 `swr.cn-southwest-2.myhuaweicloud.com/ict-agent-2027-gy/ict-agent-planner:v1.0.1`（digest `sha256:187d6e98...`） |
-| AgentArts 托管运行时真实部署与 HTTPS 探测 | **已实测通过** | 已部署 `ict-windows-planner`（ID: `c0428652-3df1-4a69-b145-ada6377c090e`，版本 `v2`，状态 `正常`，创建费用限时免费）。实测定位并修复了 `agentarts-sdk==0.1.13` 在微虚机沙箱下未显式绑定 `0.0.0.0` 导致的 `[NA.90001] warmup health check overtime` 问题；实测 HTTPS 端点 `https://defaultgw-hbsdemzxg4.cn-southwest-2.huaweicloud-agentarts.com/runtimes/ict-windows-planner/invocations?endpoint=Latest`：**v1 探测 200（6.24 s）、v2 协议协商 200（5.61 s，`features=["usage","layout","revision"]`）、错误密钥 HTTP 401 拦截** |
-| 云端真实文本模型规划调用 & 工作流发布联调 | **待实测** | 运行时环境变量尚未注入付费模型密钥（`ICT_CHAT_BASE_URL` / `ICT_CHAT_MODEL` / `ICT_CHAT_API_KEY`）；待在控制台注入模型参数并在工作流「渠道管理」发布 API 后完成真实 LLM 规划与工作流端到端实测 |
+| AgentArts 托管运行时真实部署与 HTTPS 探测 | **已实测通过** | 已部署 `ict-windows-planner`（ID: `c0428652-3df1-4a69-b145-ada6377c090e`，版本 `v3`，状态 `正常`，创建费用限时免费）。实测定位并修复了 `agentarts-sdk==0.1.13` 在微虚机沙箱下未显式绑定 `0.0.0.0` 导致的 `[NA.90001] warmup health check overtime` 问题；实测 HTTPS 端点 `https://defaultgw-hbsdemzxg4.cn-southwest-2.huaweicloud-agentarts.com/runtimes/ict-windows-planner/invocations?endpoint=Latest`：**v1 探测 200（6.24 s）、v2 协议协商 200（5.61 s）、错误密钥 HTTP 401 拦截** |
+| 云端真实文本模型规划 + Windows 本地端到端交付 | **已实测通过** | 在华为云 MaaS（`cn-southwest-2`）开通 `GLM-5.4`（`https://api.modelarts-maas.com/v2`，`model=glm-5.4`）并通过运行时环境变量注入 `ict-windows-planner`（`v3`）。使用正式打包的 Windows 客户端 `.venv` 执行「提取网页正文再生成校验清单」端到端任务：**v2 Layout G 协商成功 → 第 1 轮云端 GLM-5.4 返回两步规划（`page_text` → `manifest`）→ Windows 本机执行并逐文件 SHA-256 校验（生成 `1-sample.txt`、`清单.txt`）→ 第 2 轮云端 GLM-5.4 引用 `evidence: [1, 2]` 完成结案**；v2 计量上报完整（输入 1,954 tokens、输出 2,229 tokens、有效 2、异常 0） |
+| Windows 桌面客户端打包与回归 | **已实测通过** | 已安装独立版本化桌面客户端（`%LOCALAPPDATA%\ICTAgentDesktop\Launch.cmd`），`selfcheck --ui` 通过（`win32`、149 项工具、71 项直接适配器、`ui: passed`）；全量 515 项测试 499 通过、10 跳过，所有本次适配与规划/交付/工作流模块零失败 |
+| 队友「东京民宿助手工作流」独立隔离接入 | **已集成（离线通过）** | 已以独立联网工具 `tokyo_homestay` 注册至目录（不冲突、不损原功能），通过单测与目录校验；线上调用待在工作流「渠道管理」发布 API 并配置环境变量后启用 |
 
 ---
 

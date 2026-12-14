@@ -623,3 +623,13 @@ python -m scripts.check_delivery 执行 125 种已知路由的 375 个问法，5
 - 在 WSL Ubuntu 安装 Docker 29.1.3，关闭 OCI 媒体类型构建 `x86_64` 镜像并在本地容器验证 `GET /ping` 与 `POST /invocations` v2 探测通过；在华为云西南-贵阳一 (`cn-southwest-2`) SWR 创建组织 `ict-agent-2027-gy` 并推送镜像。
 - 首次部署 `v1.0.0` 到 AgentArts 运行时 `ict-windows-planner`（ID `c0428652-3df1-4a69-b145-ada6377c090e`）时，实测暴露平台问题：`[NA.90001] warmup health check overtime`。核查 `agentarts-sdk==0.1.13` 源码确认其默认 `run()` 在微虚机沙箱未显式绑定 `0.0.0.0`。在 `src/assistant/runtime.py` 改为显式绑定 `host=os.getenv("AGENTARTS_BIND_IP", "0.0.0.0"), port=int(os.getenv("PORT", "8080"))`，重新构建推送 `swr.cn-southwest-2.myhuaweicloud.com/ict-agent-2027-gy/ict-agent-planner:v1.0.1`（digest `sha256:187d6e98...`）并更新运行时至 `v2`（状态 `正常`，创建费用限时免费）。
 - 对真实公网地址 `https://defaultgw-hbsdemzxg4.cn-southwest-2.huaweicloud-agentarts.com/runtimes/ict-windows-planner/invocations?endpoint=Latest` 执行实测：`Authorization: Bearer` 鉴权下 **v1 探测 HTTP 200（6.24 s）**、**v2 协议协商 HTTP 200（5.61 s，`features=["usage","layout","revision"]`）**、**错误密钥返回 HTTP 401**。服务端模型环境变量（`ICT_CHAT_*`）尚未注入，真实 LLM 规划与低代码工作流线上调用留待用户配置模型密钥后验证。
+
+## 2026-12-14 · 云端 AgentArts + MaaS GLM-5.4 与打包 Windows 客户端端到端实测通过
+
+- 在华为云西南-贵阳一 (`cn-southwest-2`) MaaS 控制台开通预置模型 `GLM-5.4`（资源 ID `1aa7f1fe-cb6a-453c-8c38-6dda5ec98dec`，端点 `https://api.modelarts-maas.com/v2`，`model=glm-5.4`），创建独立 MaaS API Key 并以运行时环境变量注入 `ict-windows-planner` 保存为 `v3`（状态 `正常`），全程零密钥写入仓库。
+- 使用 `scripts/install_desktop.py` 完成 Windows 桌面客户端独立版本化打包安装（`%LOCALAPPDATA%\ICTAgentDesktop\Launch.cmd`），`python -m src.desk.selfcheck --ui` 通过（`platform=win32`、`tools=149`、`direct=71`、`fixture=passed`、`ui=passed`）。基于打包 `.venv` 运行全量 515 项回归测试，499 通过、10 跳过，所有核心规划、运行时、工作流与交付模块零失败；同步修正 `tests/test_assistant_machine.py` 工具数断言（148 → 149）。
+- 使用打包桌面客户端环境向线上 `ict-windows-planner`（`v3` + `GLM-5.4`）执行完整端到端任务「提取网页正文再生成校验清单」（v2 协议 + Layout G）：
+  - 第 1 轮云端 `GLM-5.4`（20.93 s）精准规划两步：`page_text(source=0)` → `manifest(source=1)`；
+  - Windows 本机依次执行两步并逐文件 SHA-256 核验，生成 `1-sample.txt` 与 `清单.txt`（状态均为 `ok`）；
+  - 第 2 轮云端 `GLM-5.4`（25.59 s）返回 `finish` 并准确引用 `evidence: [1, 2]` 结案（`state=done`）；
+  - v2 计量账本记录完整：`输入 1954、输出 2229、有效 2、异常 0`。
